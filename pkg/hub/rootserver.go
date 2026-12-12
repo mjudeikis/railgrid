@@ -136,12 +136,11 @@ func (s *Server) runRootAPIServer(ctx context.Context, kcpConfig *rest.Config, v
 	}
 	// The MCP virtual workspace hands the caller's bearer on to kcp, and app
 	// access reviews it itself; the chain's authentication filter would have
-	// removed it. The app sign-in routes the access gate finds on the hub's
-	// origin are the authentication virtual workspace's.
+	// removed it.
 	// The payment provider's webhook is relayed to metering, which verifies
 	// the provider's signature: there is no caller for kcp to authenticate.
 	server.GenericAPIServer.Handler.FullHandlerChain = metering.WithWebhook(s.billing,
-		authentication.WithRootAppPaths(withoutAnonymousHTTP2Close(mcp.WithBearer(authentication.WithBearer(server.GenericAPIServer.Handler.FullHandlerChain)))))
+		withoutAnonymousHTTP2Close(mcp.WithBearer(authentication.WithBearer(server.GenericAPIServer.Handler.FullHandlerChain))))
 	return server.GenericAPIServer.PrepareRun().RunWithContext(ctx)
 }
 

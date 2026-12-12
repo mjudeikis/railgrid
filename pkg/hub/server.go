@@ -401,7 +401,7 @@ func (s *Server) Run(ctx context.Context) error {
 			return
 		}
 		if err := organization.SetupWithManager(orgMgr, bootstrapper, organization.Options{
-			Kubeconfig: kubeconfig.Options{ExternalURL: s.opts.ExternalURL, DevMode: s.opts.DevMode},
+			Kubeconfig: kubeconfig.Options{ExternalURL: s.opts.APIURL, DevMode: s.opts.DevMode},
 		}); err != nil {
 			logger.Error(err, "Setting up organization bootstrap controller failed")
 			return
@@ -474,7 +474,7 @@ func (s *Server) Run(ctx context.Context) error {
 			return
 		}
 		if err := managementctrl.SetupWithManager(managementMgr, bootstrapper, managementctrl.Options{
-			Kubeconfig: kubeconfig.Options{ExternalURL: s.opts.ExternalURL, DevMode: s.opts.DevMode},
+			Kubeconfig: kubeconfig.Options{ExternalURL: s.opts.APIURL, DevMode: s.opts.DevMode},
 			Seeds:      rolesMgr,
 		}); err != nil {
 			logger.Error(err, "Setting up management controllers failed")

@@ -20,7 +20,8 @@
 # Two addresses: the console is the hub's public listener,
 # https://console.127.0.0.1.sslip.io:8443/ (DEV_URL; open it and sign in as
 # admin@example.com / password); kcp's API is
-# https://api.127.0.0.1.sslip.io:6443 (API_URL), what kubeconfigs point at.
+# https://api.127.0.0.1.sslip.io:6443 (API_URL): every /services path, the
+# sign-in included, and what kubeconfigs point at.
 
 config.define_bool('external-kcp')
 config.define_string_list('addons')
@@ -33,6 +34,7 @@ external_kcp = cfg.get('external-kcp', False)
 no_kro = cfg.get('no-kro', False)
 
 dev_url = os.getenv('DEV_URL', 'https://console.127.0.0.1.sslip.io:8443')
+api_url = os.getenv('API_URL', 'https://api.127.0.0.1.sslip.io:6443')
 hub_web_port = os.getenv('HUB_WEB_PORT', '8443')
 kcp_secure_port = os.getenv('KCP_SECURE_PORT', '6443')
 kcp_data_dir = os.getenv('KCP_DATA_DIR', '.kcp')
@@ -40,7 +42,7 @@ portal_dev_url = os.getenv('PORTAL_DEV_URL', 'http://localhost:3000')
 portal_mode = os.getenv('PORTAL_MODE', 'dev')
 dev_apps_domain = os.getenv('DEV_APPS_DOMAIN', 'apps.127.0.0.1.sslip.io')
 infra_app_public_port = os.getenv('INFRASTRUCTURE_APP_PUBLIC_PORT', '10443')
-infra_hub_public_url = os.getenv('INFRASTRUCTURE_ACCESS_HUB_PUBLIC_URL', dev_url)
+infra_hub_public_url = os.getenv('INFRASTRUCTURE_ACCESS_HUB_PUBLIC_URL', api_url)
 infra_hub_url = os.getenv('INFRASTRUCTURE_ACCESS_HUB_URL', 'https://host.docker.internal:' + kcp_secure_port)
 infra_dev_agent_image = os.getenv('INFRASTRUCTURE_DEV_AGENT_IMAGE', 'local')
 infra_addon_dev_image = os.getenv('INFRASTRUCTURE_ADDON_DEV_IMAGE', 'local')

@@ -60,15 +60,15 @@ func TestNoImpersonationOnTheHub(t *testing.T) {
 	}
 
 	// Everything the hub serves refuses it, whatever it does with its
-	// callers afterwards: the virtual workspaces behind kcp, and what the
-	// hub serves on its own address.
+	// callers afterwards: the virtual workspaces behind kcp, and the
+	// console on its own address.
 	paths := []string{
 		hub.url + "/services/tenancy/apis/tenants.railgrid.ai/v1alpha1/users/me",
 		hub.url + "/services/tenancy/clusters/" + davesOrg + "/apis/tenants.railgrid.ai/v1alpha1/workspaces",
 		hub.url + "/services/extensions/clusters/" + davesOrg + ":" + davesWorkspace + "/apis/extensions.railgrid.ai/v1alpha1/addons",
 		hub.url + "/services/management/access",
 		hub.url + "/services/mcp/clusters/" + davesCluster + "/mcp",
-		hub.console + "/services/authentication/config",
+		hub.url + "/services/authentication/config",
 		hub.console + "/",
 	}
 	impersonations := map[string]http.Header{

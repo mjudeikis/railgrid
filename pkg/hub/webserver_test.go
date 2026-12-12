@@ -23,34 +23,26 @@ import (
 	"testing"
 )
 
-// TestWebHandler: what the hub's public address answers, path by path. The
-// sign-in and the app sign-in are one handler, the MCP endpoints another,
-// everything else is the console, and the webhook's prefix is not the
-// console's to answer.
+// TestWebHandler: the hub's public address is the console, its configuration
+// and health, and nothing else; every API is kcp's.
 func TestWebHandler(t *testing.T) {
 	t.Parallel()
-	named := func(name string) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(name)) })
-	}
-	handler := webHandler(nil, webHandlers{authentication: named("authentication"), console: named("console")})
+	console := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("console")) })
+	handler := webHandler("https://api.example.com/", console)
 
 	for path, want := range map[string]string{
-		"/":                                    "console",
-		"/login":                               "console",
-		"/addons/edges/main.js":                "console",
-		"/organization-addons/o1/a/d/main.js":  "console",
-		"/mcp-app-sandbox.html":                "console",
-		"/app-access":                          "console",
-		"/services/authentication/config":      "authentication",
-		"/services/authentication":             "authentication",
-		"/auth/apps/identity/jwks":             "authentication",
-		"/auth/apps":                           "authentication",
-		"/services/mcp/clusters/abc/mcp":       "console",
-		"/services/authenticationx":            "console",
-		"/services/tenancy/clusters/root/apis": "console",
-		"/healthz":                             "ok",
-		"/readyz":                              "ok",
-		"/livez":                               "ok",
+		"/":                                   "console",
+		"/login":                              "console",
+		"/addons/edges/main.js":               "console",
+		"/organization-addons/o1/a/d/main.js": "console",
+		"/mcp-app-sandbox.html":               "console",
+		"/app-access":                         "console",
+		"/services/authentication/config":     "console",
+		"/services/mcp/clusters/abc/mcp":      "console",
+		"/config.json":                        `{"apiUrl":"https://api.example.com"}`,
+		"/healthz":                            "ok",
+		"/readyz":                             "ok",
+		"/livez":                              "ok",
 	} {
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "https://console.example"+path, nil))
@@ -59,7 +51,7 @@ func TestWebHandler(t *testing.T) {
 		}
 	}
 	// Impersonate-* headers are refused on every path, by whoever sends them.
-	for _, path := range []string{"/", "/services/authentication/config", "/auth/apps/identity/jwks", "/services/billing/webhook"} {
+	for _, path := range []string{"/", "/config.json", "/addons/edges/main.js"} {
 		req := httptest.NewRequest(http.MethodGet, "https://console.example"+path, nil)
 		req.Header.Set("Impersonate-User", "someone")
 		req.Header.Set("Authorization", "Bearer x")
@@ -69,21 +61,14 @@ func TestWebHandler(t *testing.T) {
 			t.Errorf("%s with Impersonate-User: %d %q, want 403 refusing impersonation", path, rec.Code, rec.Body.String())
 		}
 	}
-	// Under the webhook's prefix only the webhook itself is anything.
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "https://console.example/services/billing/other", nil))
-	if rec.Code != http.StatusNotFound {
-		t.Errorf("/services/billing/other: %d, want 404", rec.Code)
-	}
 }
 
-// TestWebHandlerWithoutConsole: a hub built without the console still serves
-// the sign-in; the console's paths are not found.
+// TestWebHandlerWithoutConsole: a hub built without the console still
+// answers health and its configuration; the console's paths are not found.
 func TestWebHandlerWithoutConsole(t *testing.T) {
 	t.Parallel()
-	auth := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("authentication")) })
-	handler := webHandler(nil, webHandlers{authentication: auth})
-	for path, want := range map[string]int{"/": http.StatusNotFound, "/services/authentication/config": http.StatusOK} {
+	handler := webHandler("https://api.example.com", nil)
+	for path, want := range map[string]int{"/": http.StatusNotFound, "/config.json": http.StatusOK, "/readyz": http.StatusOK} {
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "https://console.example"+path, nil))
 		if rec.Code != want {

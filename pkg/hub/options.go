@@ -30,9 +30,8 @@ type Options struct {
 	// BackendURL is the address kcp uses to reach ListenAddr. Empty derives
 	// it from ListenAddr, on loopback when that names no host.
 	BackendURL string
-	// WebListenAddr is the hub's public listener: the console at its root,
-	// the sign-in, the app sign-in and the payment provider's webhook.
-	// ExternalURL routes here.
+	// WebListenAddr is the hub's public listener: the console, and nothing
+	// else. ExternalURL routes here.
 	WebListenAddr string
 	// MetricsListenAddr is the plain-HTTP Prometheus /metrics listener:
 	// controller-runtime reconcile, workqueue and client metrics of every hub
@@ -71,13 +70,14 @@ type Options struct {
 	IDPCAFile       string
 	ServingCertFile string
 	ServingKeyFile  string
-	// ExternalURL is the hub's public address, where WebListenAddr is
-	// published: the console people open, and where the identity provider
-	// redirects back to.
+	// ExternalURL is the console's public address, where WebListenAddr is
+	// published.
 	ExternalURL string
 	// APIURL is kcp's public address: its front proxy's, or embedded kcp's.
-	// The kubeconfigs handed out at login point at it, the console calls it
-	// across origins, and the add-ons hand it to what dials in from outside.
+	// Every /services path is there, the sign-in included: the identity
+	// provider redirects back to it, the kubeconfigs handed out at login
+	// point at it, the console calls it across origins, and the add-ons hand
+	// it to what dials in from outside.
 	APIURL           string
 	DevMode          bool
 	StaticAuthTokens []string

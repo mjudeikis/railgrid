@@ -285,7 +285,7 @@ func (s *Server) Run(ctx context.Context) error {
 		return fmt.Errorf("ensuring the hub's keys: %w", err)
 	}
 
-	// The sign-in, on the hub's public address.
+	// Authentication virtual workspace: login.
 	authVW, err := authentication.New(ctx, authentication.Options{
 		ExternalURL: s.opts.ExternalURL,
 		APIURL:      s.opts.APIURL,
@@ -304,16 +304,17 @@ func (s *Server) Run(ctx context.Context) error {
 		// sign-ins.
 		Apps: authentication.NewAppAccess(authentication.AppAccessOptions{
 			KCP:           authentication.NewKCPApps(kcpConfig),
-			ExternalURL:   s.opts.ExternalURL,
+			ExternalURL:   s.opts.APIURL,
+			ConsoleURL:    s.opts.ExternalURL,
 			HandoffIssuer: appHandoffIssuer(s.opts.CoreAddons),
 			// An app's own sign-in of its users (Railgrid Auth).
-			IdentityIssuer:   authentication.IdentityIssuer(s.opts.ExternalURL),
+			IdentityIssuer:   authentication.IdentityIssuer(s.opts.APIURL),
 			IdentityKeys:     identityKeys,
 			IdentityAccounts: authentication.TenancyIdentityAccounts(userClient),
 		}),
 	}, userClient)
 	if err != nil {
-		return fmt.Errorf("creating the sign-in: %w", err)
+		return fmt.Errorf("creating authentication virtual workspace: %w", err)
 	}
 	// Tenancy virtual workspace: Organizations, Workspaces, Memberships and
 	// Users as resources.
@@ -358,9 +359,9 @@ func (s *Server) Run(ctx context.Context) error {
 		return fmt.Errorf("creating the MCP virtual workspace: %w", err)
 	}
 
-	// The virtual workspaces kcp forwards to the hub: APIs for callers with
-	// a credential of kcp's.
+	// The virtual workspaces kcp forwards to the hub: every /services path.
 	virtualWorkspaces := []rootapiserver.NamedVirtualWorkspace{
+		authVW.NamedVirtualWorkspace(),
 		tenancy.NamedVirtualWorkspace(tenancyManager),
 		extensions.NamedVirtualWorkspace(extensionsManager),
 		mcpVW,
@@ -375,11 +376,11 @@ func (s *Server) Run(ctx context.Context) error {
 		management.New(management.Options{Users: s.opts.ManagementUsers}, userClient, bootstrapper, tenancyManager).
 			WithPlatformServices(managementClientset.ManagementV1alpha1(), bootstrapper))...)
 	// The web console, at the root of the hub's public address.
-	web := webHandlers{authentication: authVW.Handler()}
+	var web http.Handler
 	if console, err := portal.New(portal.Options{DevURL: s.opts.PortalDevURL, APIURL: s.opts.APIURL, FrameSources: s.opts.PortalFrameSources, AddonUI: bootstrapper.CoreAddonUI, OrganizationAddons: organizationAddons}); err != nil {
 		logger.Info("Portal not available", "reason", err.Error())
 	} else {
-		web.console = console
+		web = console
 	}
 
 	// Controllers. Everything here writes: it seeds organizations, grants
@@ -524,8 +525,7 @@ func (s *Server) Run(ctx context.Context) error {
 	}()
 
 	// Two listeners: the root API server hosts the virtual workspaces, which
-	// kcp forwards its /services paths to; the public one serves the console
-	// and everything a caller reaches before kcp knows them.
+	// kcp forwards its /services paths to; the public one serves the console.
 	serverErrCh := make(chan error, 2)
 	go func() {
 		if err := s.runRootAPIServer(ctx, bootstrapper.ControllersConfig(), virtualWorkspaces); err != nil {
@@ -535,7 +535,7 @@ func (s *Server) Run(ctx context.Context) error {
 		serverErrCh <- nil
 	}()
 	go func() {
-		if err := s.runWebServer(ctx, webHandler(s.billing, web)); err != nil {
+		if err := s.runWebServer(ctx, webHandler(s.opts.APIURL, web)); err != nil {
 			serverErrCh <- fmt.Errorf("public listener: %w", err)
 			return
 		}

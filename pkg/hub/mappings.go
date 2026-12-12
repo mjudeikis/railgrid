@@ -22,6 +22,8 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/railgrid/railgrid/pkg/hub/metering"
+	"github.com/railgrid/railgrid/pkg/virtual-workspaces/authentication"
 	"github.com/railgrid/railgrid/pkg/virtual-workspaces/extensions"
 	"github.com/railgrid/railgrid/pkg/virtual-workspaces/management"
 	"github.com/railgrid/railgrid/pkg/virtual-workspaces/mcp"
@@ -31,13 +33,12 @@ import (
 )
 
 // virtualWorkspacePrefixes are the paths kcp must forward to the hub: one per
-// virtual workspace it serves on Options.ListenAddr, every one of them an API
-// for callers with a credential of kcp's (the MCP endpoints relay it to kcp
-// instead of having the hub review it, and kcp's proxy has authenticated it
-// before forwarding all the same). What a browser or a webhook reaches before
-// it has a credential (the console, the sign-in, the billing webhook) is not
-// here: the hub serves it itself, on Options.WebListenAddr.
-var virtualWorkspacePrefixes = []string{tenancy.PathPrefix, extensions.PathPrefix, management.PathPrefix, mcp.PathPrefix}
+// virtual workspace it serves on Options.ListenAddr, the app sign-in routes
+// the access gate finds on kcp's origin (authentication.WithRootAppPaths),
+// and the payment provider's webhook (metering.WithWebhook). Every /services
+// path is kcp's; the one thing that is not is the console, which the hub
+// serves itself on Options.WebListenAddr.
+var virtualWorkspacePrefixes = []string{authentication.PathPrefix, tenancy.PathPrefix, extensions.PathPrefix, management.PathPrefix, mcp.PathPrefix, authentication.RootAppPathPrefix, metering.WebhookPathPrefix}
 
 // pathMapping is one entry of kcp's proxy mapping file (the front-proxy's
 // --mapping-file and standalone kcp's --miniproxy-mapping-file).

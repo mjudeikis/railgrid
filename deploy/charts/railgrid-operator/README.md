@@ -51,20 +51,24 @@ things have to hold, and the operator checks none of them for you:
 1. **Listeners that terminate TLS for the hosts of `spec.externalURL` and
    `spec.apiURL`** and admit routes from the Platform's namespace
    (`allowedRoutes`). The platform has two public addresses. `externalURL`
-   is the console: the hub serves it, with the sign-in, the app sign-in and
-   the billing webhook, at the root of that host. `apiURL` is kcp's API,
-   the MCP endpoints included: kubeconfigs point at it, the console calls
-   it across origins, and nothing on it is served without a credential. The
-   operator attaches three HTTPRoutes: on the console's host, `/dex` to the
-   managed Dex over plain HTTP and everything else to the hub's web port;
-   on the API's host, everything to kcp. The two TLS backends each get a
-   `BackendTLSPolicy` that names the operator's internal CA (ConfigMap
-   `<platform>-internal-ca-bundle`); a controller without
-   `BackendTLSPolicy` cannot publish either. With `manageRoutes: false`,
-   send the console's host to `status.services.console` and the API's to
-   `status.services.frontProxy` yourself. kcp allows the console's origin
-   (`--cors-allowed-origins`, set by the operator); an external kcp has to
-   be told so by its administrator.
+   is the console: the hub serves it, and nothing else, at the root of
+   that host. `apiURL` is kcp's API: every `/services` path, the sign-in,
+   the MCP endpoints and the billing webhook included; kubeconfigs point at
+   it, the identity provider redirects back to it, the console calls it
+   across origins. The operator attaches three HTTPRoutes: on the
+   console's host, `/dex` to the managed Dex over plain HTTP and everything
+   else to the hub's web port; on the API's host, everything to kcp. The
+   two TLS backends each get a `BackendTLSPolicy` that names the operator's
+   internal CA (ConfigMap `<platform>-internal-ca-bundle`); a controller
+   without `BackendTLSPolicy` cannot publish either. With `spec.kcp.operator`
+   kcp's front proxy forwards the sign-in, the app sign-in and the billing
+   webhook without authenticating the caller (`--unauthenticated-paths`,
+   set by the operator), since the hub does that itself or the request
+   carries the provider's signature; it allows the console's origin
+   (`--cors-allowed-origins`). An external kcp has to be told both by its
+   administrator. With `manageRoutes: false`, send the console's host to
+   `status.services.console` and the API's to `status.services.frontProxy`
+   yourself.
 2. **The public URL answers from inside the cluster, under the same host and
    the same port.** The hub and kcp fetch the issuer's discovery document and
    keys from `spec.externalURL` + `/dex`, because that is the issuer the

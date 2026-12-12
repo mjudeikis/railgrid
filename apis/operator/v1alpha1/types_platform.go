@@ -115,9 +115,8 @@ type PlatformSpec struct {
 	Images map[string]string `json:"images,omitempty"`
 
 	// ExternalURL is the public address of the console: the hub's web
-	// listener, where people open the platform, sign in, and where the
-	// identity provider redirects back to. The hub serves it, with its
-	// sign-in, the app sign-in and the billing webhook.
+	// listener, where people open the platform. The console and nothing
+	// else is served there.
 	//
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MaxLength=2048
@@ -125,10 +124,11 @@ type PlatformSpec struct {
 	ExternalURL string `json:"externalURL"`
 
 	// APIURL is the public address of kcp's API: its front proxy's, or
-	// embedded kcp's. The kubeconfigs handed out at login point at it, the
-	// console calls it across origins (kcp allows ExternalURL's origin),
-	// and the add-ons hand it to what dials in from outside. A different
-	// host from ExternalURL's: nothing on it is served without a credential.
+	// embedded kcp's. Every /services path is there, the sign-in included:
+	// the identity provider redirects back to it, the kubeconfigs handed
+	// out at login point at it, the console calls it across origins (kcp
+	// allows ExternalURL's origin), and the add-ons hand it to what dials
+	// in from outside. A different host from ExternalURL's.
 	//
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MaxLength=2048

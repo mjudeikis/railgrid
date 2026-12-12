@@ -212,7 +212,7 @@ func testPlatform(t *testing.T) {
 	}
 	email := status.Identity.LocalUserEmail
 	var token string
-	wait(t, "signing in as "+email+" through "+env.url, eventually, func(ctx context.Context) (bool, error) {
+	wait(t, "signing in as "+email+" through "+env.apiURL, eventually, func(ctx context.Context) (bool, error) {
 		var err error
 		token, err = signIn(ctx, email, password)
 		return err == nil, err

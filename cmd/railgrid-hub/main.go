@@ -55,9 +55,9 @@ func main() {
 	}
 
 	cmd.Flags().StringVar(&opts.DataDir, "data-dir", opts.DataDir, "Data directory for state")
-	cmd.Flags().StringVar(&opts.ListenAddr, "listen-addr", opts.ListenAddr, "Address of the hub's virtual workspace listener. It is a backend: kcp forwards the hub's /services/{tenancy,extensions,management,mcp} paths here through its proxy mappings")
+	cmd.Flags().StringVar(&opts.ListenAddr, "listen-addr", opts.ListenAddr, "Address of the hub's virtual workspace listener. It is a backend: kcp forwards the hub's /services paths here through its proxy mappings")
 	cmd.Flags().StringVar(&opts.BackendURL, "backend-url", "", "Address kcp uses to reach --listen-addr (default: derived from --listen-addr, on loopback when it names no host)")
-	cmd.Flags().StringVar(&opts.WebListenAddr, "web-listen-addr", opts.WebListenAddr, "Address of the hub's public listener: the console at /, the sign-in (/services/authentication, /auth/apps) and the billing webhook (/services/billing). --external-url is where it is published")
+	cmd.Flags().StringVar(&opts.WebListenAddr, "web-listen-addr", opts.WebListenAddr, "Address of the hub's public listener: the console, and nothing else. --external-url is where it is published")
 	cmd.Flags().StringVar(&opts.MetricsListenAddr, "metrics-listen-addr", opts.MetricsListenAddr, "Address of the plain-HTTP Prometheus /metrics listener (controller-runtime reconcile and client metrics, Go runtime); empty disables it")
 	cmd.Flags().StringVar(&opts.ExternalKCPKubeconfig, "external-kcp-kubeconfig", "", "Admin kubeconfig for an external kcp. The hub needs kcp: set this or --embedded-kcp")
 	cmd.Flags().StringVar(&opts.IDPIssuerURL, "idp-issuer-url", "", "OIDC identity provider issuer URL")
@@ -68,8 +68,8 @@ func main() {
 	cmd.Flags().StringVar(&opts.IDPCAFile, "idp-ca-file", "", "PEM-encoded CA bundle for verifying the IdP's TLS cert (required for self-signed/private CAs)")
 	cmd.Flags().StringVar(&opts.ServingCertFile, "serving-cert-file", "", "TLS certificate file for HTTPS serving")
 	cmd.Flags().StringVar(&opts.ServingKeyFile, "serving-key-file", "", "TLS key file for HTTPS serving")
-	cmd.Flags().StringVar(&opts.ExternalURL, "external-url", opts.ExternalURL, "Public address of the hub (--web-listen-addr): the console people open, and where the identity provider redirects back to")
-	cmd.Flags().StringVar(&opts.APIURL, "api-url", opts.APIURL, "Public address of kcp's API: its front proxy's, or embedded kcp's. Login kubeconfigs point at it, the console calls it across origins (kcp must allow --external-url's origin: embedded kcp does, a front proxy needs --cors-allowed-origins), and add-ons hand it to what dials in from outside")
+	cmd.Flags().StringVar(&opts.ExternalURL, "external-url", opts.ExternalURL, "Public address of the console (--web-listen-addr)")
+	cmd.Flags().StringVar(&opts.APIURL, "api-url", opts.APIURL, "Public address of kcp's API: its front proxy's, or embedded kcp's. Every /services path is there, the sign-in included: the identity provider redirects back to it, login kubeconfigs point at it, the console calls it across origins (kcp must allow --external-url's origin: embedded kcp does, a front proxy needs --cors-allowed-origins), and add-ons hand it to what dials in from outside")
 	cmd.Flags().StringSliceVar(&opts.CoreAddons, "core-addons", nil, "Names of the core add-ons (comma-separated or repeated): add-ons the platform runs once for every organization. The hub creates a workspace for each at root:railgrid:system:addons:<name> and offers it in every workspace's catalog once the add-on's own init has published its API there")
 	cmd.Flags().BoolVar(&opts.DevMode, "dev-mode", false, "Enable dev mode (skip TLS verification for OIDC)")
 	cmd.Flags().StringSliceVar(&opts.StaticAuthTokens, "static-auth-token", nil, "Static bearer tokens for access (can be specified multiple times)")
@@ -110,7 +110,7 @@ func main() {
 	cmd.AddCommand(&cobra.Command{
 		Use:   "mappings",
 		Short: "Print the kcp proxy mappings that mount the hub's virtual workspaces",
-		Long: "Print the path mappings, in kcp's --mapping-file / --miniproxy-mapping-file format, that make kcp forward the hub's virtual workspace paths (/services/{tenancy,extensions,management,mcp}) to it. " +
+		Long: "Print the path mappings, in kcp's --mapping-file / --miniproxy-mapping-file format, that make kcp forward the hub's /services paths, /auth/apps and the billing webhook to it. " +
 			"Give --backend-url, or --listen-addr to derive it. For a front-proxy, add its proxy_client_cert / proxy_client_key and backend_server_ca to each entry.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {

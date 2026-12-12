@@ -3,29 +3,27 @@
 //
 //   - the console origin (window.location.origin): the hub's own host. The
 //     console itself, the add-ons' micro-frontends (/addons, /organization-
-//     addons), the MCP App sandbox document, the sign-in API
-//     (/services/authentication) and the
-//     billing webhook are served here.
-//   - the API origin: kcp's front door, authenticated only. Every Kubernetes-
-//     style request goes there: /clusters/<cluster>/…, /services/tenancy,
-//     /services/extensions and /services/management.
+//     addons), the MCP App sandbox document and the console's configuration
+//     (/config.json) are served here, and nothing else.
+//   - the API origin: kcp. Every /services path is there, the sign-in
+//     (/services/authentication) included, and every Kubernetes-style
+//     request: /clusters/<cluster>/…, /services/tenancy, /services/extensions,
+//     /services/management, /services/mcp.
 //
-// The hub tells the console the API origin in the sign-in configuration
-// (GET /services/authentication/config, field apiUrl); kcp answers the
-// console's origin with CORS headers. Until the configuration has been read,
-// and when it names no API origin (the standalone Vite dev server, tests),
-// the API is taken to be on the console's own origin.
+// The hub tells the console the API origin in /config.json (field apiUrl);
+// kcp answers the console's origin with CORS headers. Until the configuration
+// has been read, and when it names no API origin (the standalone Vite dev
+// server, tests), the API is taken to be on the console's own origin.
 
 let configured = ''
 
 // CONSOLE_PATH_PREFIXES are the paths the hub serves on the console origin;
 // a request to one of them never goes to the API origin.
 const CONSOLE_PATH_PREFIXES = [
-  '/services/authentication',
-  '/services/billing',
   '/addons',
   '/organization-addons',
   '/mcp-app-sandbox.html',
+  '/config.json',
 ]
 
 function trimOrigin(url: string): string {

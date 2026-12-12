@@ -43,6 +43,7 @@ import (
 	"k8s.io/apiserver/pkg/authentication/authenticatorfactory"
 	"k8s.io/apiserver/pkg/authentication/user"
 	genericapirequest "k8s.io/apiserver/pkg/endpoints/request"
+	"k8s.io/apiserver/pkg/endpoints/responsewriter"
 	genericapiserver "k8s.io/apiserver/pkg/server"
 	genericfilters "k8s.io/apiserver/pkg/server/filters"
 	genericoptions "k8s.io/apiserver/pkg/server/options"
@@ -50,6 +51,8 @@ import (
 	"k8s.io/client-go/rest"
 
 	"github.com/railgrid/railgrid/pkg/addons/sdk/virtualworkspace"
+	"github.com/railgrid/railgrid/pkg/hub/metering"
+	"github.com/railgrid/railgrid/pkg/virtual-workspaces/authentication"
 	"github.com/railgrid/railgrid/pkg/virtual-workspaces/builder"
 	"github.com/railgrid/railgrid/pkg/virtual-workspaces/mcp"
 )
@@ -61,9 +64,9 @@ const requestTimeout = 2 * time.Minute
 
 // runRootAPIServer serves the virtual workspaces from a kcp virtual-workspace
 // root API server on Options.ListenAddr until ctx ends. kcpConfig is used to
-// ask kcp who a caller is. Every virtual workspace here is an API for callers
-// kcp has authenticated; what is served without a credential of kcp's is on
-// the public listener (webserver.go).
+// ask kcp who a caller is. kcp forwards every /services path here; the
+// console is not one of them, it is the hub's own public listener
+// (webserver.go).
 func (s *Server) runRootAPIServer(ctx context.Context, kcpConfig *rest.Config, virtualWorkspaces []rootapiserver.NamedVirtualWorkspace) error {
 	scheme := runtime.NewScheme()
 	metav1.AddToGroupVersion(scheme, schema.GroupVersion{Group: "", Version: "v1"})
@@ -118,9 +121,14 @@ func (s *Server) runRootAPIServer(ctx context.Context, kcpConfig *rest.Config, v
 	if err != nil {
 		return fmt.Errorf("creating the virtual workspace root API server: %w", err)
 	}
-	// The MCP virtual workspace hands the caller's bearer on to kcp; the
-	// chain's authentication filter would have removed it.
-	server.GenericAPIServer.Handler.FullHandlerChain = mcp.WithBearer(server.GenericAPIServer.Handler.FullHandlerChain)
+	// The MCP virtual workspace hands the caller's bearer on to kcp, and app
+	// access reviews it itself; the chain's authentication filter would have
+	// removed it. The app sign-in routes the access gate finds on the hub's
+	// origin are the authentication virtual workspace's.
+	// The payment provider's webhook is relayed to metering, which verifies
+	// the provider's signature: there is no caller for kcp to authenticate.
+	server.GenericAPIServer.Handler.FullHandlerChain = metering.WithWebhook(s.billing,
+		authentication.WithRootAppPaths(withoutAnonymousHTTP2Close(mcp.WithBearer(authentication.WithBearer(server.GenericAPIServer.Handler.FullHandlerChain)))))
 	return server.GenericAPIServer.PrepareRun().RunWithContext(ctx)
 }
 
@@ -170,14 +178,77 @@ func (s *Server) secureServingOptions() (*genericoptions.SecureServingOptionsWit
 	return serving, nil
 }
 
+// isAnonymousVirtualWorkspacePath reports whether path targets a virtual
+// workspace that does not authenticate callers with kcp TokenReviews here.
+// kcp's proxy forwards these without authenticating the caller either (its
+// --unauthenticated-paths): the sign-in, which people reach before they have
+// a credential, and the MCP endpoints, which relay the caller's bearer.
+func isAnonymousVirtualWorkspacePath(path string) bool {
+	return builder.HasPathPrefix(path, authentication.PathPrefix) ||
+		builder.HasPathPrefix(path, mcp.PathPrefix)
+}
+
+type stripConnectionCloseWriter struct {
+	http.ResponseWriter
+}
+
+func (w *stripConnectionCloseWriter) strip() {
+	if w.Header().Get("Connection") == "close" {
+		w.Header().Del("Connection")
+	}
+}
+
+func (w *stripConnectionCloseWriter) WriteHeader(statusCode int) {
+	w.strip()
+	w.ResponseWriter.WriteHeader(statusCode)
+}
+
+func (w *stripConnectionCloseWriter) Write(p []byte) (int, error) {
+	w.strip()
+	return w.ResponseWriter.Write(p)
+}
+
+func (w *stripConnectionCloseWriter) Flush() {
+	w.strip()
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func (w *stripConnectionCloseWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
+}
+
+// withoutAnonymousHTTP2Close clears the "Connection: close" header that
+// apiserver's UnauthenticatedHTTP2DOSMitigation filter adds for anonymous
+// HTTP/2 requests on the virtual workspaces that are intentionally
+// unauthenticated at the kcp token layer (portal, authentication, mcp).
+// Leaving it set makes x/net/http2 emit GOAWAY (LastStreamID=1) on every
+// request from kcp's proxy to this internal root API server, causing 502s
+// when concurrent browser requests share the connection.
+func withoutAnonymousHTTP2Close(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.ProtoMajor != 2 || !isAnonymousVirtualWorkspacePath(r.URL.Path) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		sw := &stripConnectionCloseWriter{ResponseWriter: w}
+		next.ServeHTTP(responsewriter.WrapForHTTP1Or2(sw), r)
+		sw.strip()
+	})
+}
+
 // requestAuthenticator identifies callers by asking kcp: a bearer token is
 // checked with a TokenReview, so the hub accepts exactly the credentials kcp
 // does and holds none of its own. A request without a credential is anonymous.
 //
-// The MCP virtual workspace relays the caller's bearer to kcp on every request
-// and acts on kcp's answer, so a token sent to it is not checked here: kcp
-// checks it, in the workspace it is for, which is also what lets a workspace
-// ServiceAccount's token work there.
+// The authentication virtual workspace is for people who have no credential
+// yet, so a token sent to it is not checked at all. That keeps
+// the static-token login behind its own rate limiter instead of turning every
+// guess into a TokenReview. The MCP virtual workspace relays the caller's
+// bearer to kcp on every request and acts on kcp's answer, so a token sent to
+// it is not checked here either: kcp checks it, in the workspace it is for,
+// which is also what lets a workspace ServiceAccount's token work there.
 func requestAuthenticator(kcpConfig *rest.Config) (authenticator.Request, error) {
 	client, err := kubernetes.NewForConfig(kcpConfig)
 	if err != nil {
@@ -195,7 +266,7 @@ func requestAuthenticator(kcpConfig *rest.Config) (authenticator.Request, error)
 	}
 	anonymous := &authenticator.Response{User: &user.DefaultInfo{Name: user.Anonymous, Groups: []string{user.AllUnauthenticated}}}
 	return authenticator.RequestFunc(func(r *http.Request) (*authenticator.Response, bool, error) {
-		if builder.HasPathPrefix(r.URL.Path, mcp.PathPrefix) {
+		if isAnonymousVirtualWorkspacePath(r.URL.Path) {
 			return anonymous, true, nil
 		}
 		return delegating.AuthenticateRequest(r)

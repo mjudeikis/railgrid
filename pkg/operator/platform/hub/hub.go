@@ -95,9 +95,9 @@ limitations under the License.
 // # The console
 //
 // The hub has two listeners. resources.HubPort is the virtual workspaces,
-// a backend of kcp's (status.services.hub). resources.HubWebPort is the
-// console at "/", the sign-in, the app sign-in and the billing webhook: the
-// hub's public address, spec.externalURL
+// a backend of kcp's (status.services.hub): every /services path, the
+// sign-in included. resources.HubWebPort is the console, and nothing else:
+// the hub's public address, spec.externalURL
 // (status.services.console). Unless spec.gateway.manageRoutes is false, an
 // HTTPRoute sends the host of spec.externalURL, from "/" down, to that port,
 // with a BackendTLSPolicy for the hub's certificate; the managed Dex's route

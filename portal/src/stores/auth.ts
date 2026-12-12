@@ -3,7 +3,7 @@ import { ref, computed } from 'vue'
 import type { AuthMode, StoredAuth } from '@/auth/types'
 import { loadAuth, saveAuth, clearAuth, parseClusterName, authSessionRevision, assertAuthSession } from '@/auth/token'
 import { authFetch, getBearerToken, resetSessionExpired } from '@/auth/session'
-import { fetchAuthConfig, loginWithToken } from '@/lib/api'
+import { fetchAuthConfig, fetchConsoleConfig, loginWithToken } from '@/lib/api'
 import { setApiOrigin } from '@/lib/apiOrigin'
 import { STORAGE_KEYS } from '@/lib/constants'
 import { selfIdentity, selfURL } from '@/lib/tenancyApi'
@@ -75,9 +75,14 @@ export const useAuthStore = defineStore('auth', () => {
   async function initializeAuth() {
     try {
       try {
+        // Where kcp is, from the hub: every API request from here on goes
+        // there, the sign-in configuration's included.
+        try {
+          setApiOrigin((await fetchConsoleConfig()).apiUrl)
+        } catch {
+          // The standalone dev server: the API is on this origin.
+        }
         const config = await fetchAuthConfig()
-        // Where kcp is: every API request from here on goes there.
-        setApiOrigin(config.apiUrl)
         // tokenLogin false means the hub disabled interactive token login
         // (e.g. OIDC-only deployments).
         authMode.value = config.oidc ? (config.tokenLogin ? 'both' : 'oidc') : 'token'

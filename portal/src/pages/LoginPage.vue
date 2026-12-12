@@ -5,6 +5,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useThemeStore } from '@/stores/theme'
 import { consumePortalNext, rememberPortalNext } from '@/auth/portalNext'
 import { API_PATHS } from '@/lib/constants'
+import { apiUrl } from '@/lib/apiOrigin'
 import { AlertCircle, Hexagon, Loader2, Monitor, Moon, Sun } from 'lucide-vue-next'
 
 const auth = useAuthStore()
@@ -79,7 +80,8 @@ function handleOIDCLogin(force = false) {
   })
   if (force) params.set('force', '1')
 
-  window.location.href = `${API_PATHS.authorize}?${params.toString()}`
+  // The sign-in is kcp's address; it comes back to this origin's callback.
+  window.location.href = `${apiUrl(API_PATHS.authorize)}?${params.toString()}`
 }
 
 function startOIDCLogin() {

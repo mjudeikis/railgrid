@@ -472,10 +472,10 @@ $(KCP):
 # --- Local development ---
 #
 # Two addresses. DEV_URL is the console: the hub's public listener
-# (HUB_WEB_LISTEN_ADDR), with the sign-in and the billing webhook. API_URL
-# is kcp: what kubeconfigs point at and what the console calls across origins.
-# The hub's --listen-addr is a backend kcp forwards
-# /services/{tenancy,extensions,management} to; never open it.
+# (HUB_WEB_LISTEN_ADDR), and nothing else. API_URL is kcp: every /services
+# path, the sign-in included, what kubeconfigs point at and what the console
+# calls across origins. The hub's --listen-addr is a backend kcp forwards
+# /services to; never open it.
 #
 # Public DNS answers every *.127.0.0.1.sslip.io name with 127.0.0.1, so the
 # default addresses need no /etc/hosts entry.
@@ -1091,7 +1091,7 @@ build-cli: ## Build the railgrid command line
 # started with `make run-hub`: make dev-login TOKEN=$(STATIC_AUTH_TOKEN)
 .PHONY: dev-login
 dev-login: build-cli ## Dev loop: sign the railgrid command line in to the dev stack (browser; TOKEN=<token> for a static-token hub)
-	$(BINDIR)/railgrid login --server=$(DEV_URL) --insecure-skip-tls-verify $(if $(TOKEN),--token=$(TOKEN))
+	$(BINDIR)/railgrid login --server=$(API_URL) --insecure-skip-tls-verify $(if $(TOKEN),--token=$(TOKEN))
 
 build-agent: ## Build the edge agent (what runs on an edge and dials the edges add-on)
 	go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o $(BINDIR)/railgrid-agent ./pkg/addons/edges/cmd/agent/

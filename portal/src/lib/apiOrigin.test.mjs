@@ -21,7 +21,7 @@ test('without a configured API origin the API is on the console\'s own origin', 
   assert.equal(apiUrl('/clusters/c1/api'), 'https://console.example/clusters/c1/api')
 })
 
-test('the hub names the API origin; every API path goes there, the sign-in API does not', () => {
+test('the hub names the API origin; every API path goes there, the sign-in included', () => {
   setApiOrigin('https://api.example/')
   assert.equal(apiOrigin(), 'https://api.example')
   assert.equal(apiUrl('/clusters/c1/apis/x/v1/things?watch=1'), 'https://api.example/clusters/c1/apis/x/v1/things?watch=1')
@@ -29,12 +29,12 @@ test('the hub names the API origin; every API path goes there, the sign-in API d
   assert.equal(requestUrl('/services/tenancy/apis/tenants.railgrid.ai/v1alpha1/organizations'), 'https://api.example/services/tenancy/apis/tenants.railgrid.ai/v1alpha1/organizations')
   assert.equal(requestUrl('/services/extensions/clusters/o/apis'), 'https://api.example/services/extensions/clusters/o/apis')
   assert.equal(requestUrl('/services/management/apis'), 'https://api.example/services/management/apis')
-  assert.equal(requestUrl('/services/authentication/config'), '/services/authentication/config')
-  assert.equal(requestUrl('/services/authentication'), '/services/authentication')
-  assert.equal(isApiPath('/services/authentication/apps/grant'), false)
-  assert.equal(isApiPath('/services/authenticationx'), true)
+  assert.equal(requestUrl('/services/authentication/config'), 'https://api.example/services/authentication/config')
+  assert.equal(requestUrl('/services/mcp/clusters/c/mcp'), 'https://api.example/services/mcp/clusters/c/mcp')
+  assert.equal(isApiPath('/services/authentication/apps/grant'), true)
+  assert.equal(isApiPath('/services/billing/webhook'), true)
   // What the hub serves on the console's origin stays there.
-  for (const p of ['/services/billing/webhook', '/addons/code/oauth-config?x=1', '/organization-addons/o/a/g/main.js', '/mcp-app-sandbox.html']) {
+  for (const p of ['/config.json', '/addons/code/oauth-config?x=1', '/organization-addons/o/a/g/main.js', '/mcp-app-sandbox.html']) {
     assert.equal(isApiPath(p), false, p)
     assert.equal(requestUrl(p), p)
   }

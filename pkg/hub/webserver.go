@@ -18,6 +18,7 @@ package hub
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
@@ -28,35 +29,25 @@ import (
 
 	genericapiserver "k8s.io/apiserver/pkg/server"
 	genericoptions "k8s.io/apiserver/pkg/server/options"
-
-	"github.com/railgrid/railgrid/pkg/hub/metering"
-	"github.com/railgrid/railgrid/pkg/virtual-workspaces/authentication"
-	"github.com/railgrid/railgrid/pkg/virtual-workspaces/builder"
 )
 
-// webHandlers is what the hub serves on its public address, besides the
-// console.
-type webHandlers struct {
-	// authentication serves the sign-in under authentication.PathPrefix and
-	// the app sign-in under authentication.RootAppPathPrefix.
-	authentication http.Handler
-	// console serves everything else: the web console at the root, with the
-	// add-ons' micro-frontends and the MCP App sandbox under it. nil when
-	// the hub has no console to serve, and those paths are not found.
-	console http.Handler
-}
+// consoleConfigPath is where the console reads the one thing it cannot know
+// by itself: where kcp's API is.
+const consoleConfigPath = "/config.json"
 
 // webHandler is the hub's public address: Options.ExternalURL routes here.
-// Nothing on it asks kcp who the caller is before serving. The sign-in and
-// the console are what a person uses before they have a credential; the
-// payment provider's webhook carries the provider's signature and no
-// credential of kcp's; the app sign-in's grant hands the caller's bearer to
-// kcp and acts on its answer. Health is for whatever fronts the hub. The
-// APIs, the MCP endpoints included, are kcp's address.
-func webHandler(billing *metering.Billing, handlers webHandlers) http.Handler {
-	console := handlers.console
+// It is the console and nothing else: static files, the add-ons'
+// micro-frontends and the MCP App sandbox under it, its configuration, and
+// health for whatever fronts the hub. Every API, the sign-in included, is
+// kcp's address: the console calls it across origins. console is nil when
+// the hub has no console to serve, and its paths are not found.
+func webHandler(apiURL string, console http.Handler) http.Handler {
 	if console == nil {
 		console = http.NotFoundHandler()
+	}
+	config, err := json.Marshal(map[string]string{"apiUrl": strings.TrimRight(apiURL, "/")})
+	if err != nil {
+		panic(err) // a map of two strings
 	}
 	mux := http.NewServeMux()
 	for _, path := range []string{"/healthz", "/readyz", "/livez"} {
@@ -66,23 +57,17 @@ func webHandler(billing *metering.Billing, handlers webHandlers) http.Handler {
 			_, _ = w.Write([]byte("ok"))
 		})
 	}
-	mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch p := r.URL.Path; {
-		case builder.HasPathPrefix(p, authentication.PathPrefix), builder.HasPathPrefix(p, authentication.RootAppPathPrefix):
-			handlers.authentication.ServeHTTP(w, r)
-		default:
-			console.ServeHTTP(w, r)
-		}
-	}))
-	// The webhook's prefix is answered before anything else: whatever is
-	// under it that is not the webhook is not found.
-	return withoutImpersonation(metering.WithWebhook(billing, mux))
+	mux.HandleFunc(consoleConfigPath, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write(config)
+	})
+	mux.Handle("/", console)
+	return withoutImpersonation(mux)
 }
 
-// withoutImpersonation refuses a request that carries Impersonate-* headers.
-// Nobody acts as somebody else on the hub: the app sign-in hands the caller's
-// bearer to kcp, which would honour the headers of a caller allowed to
-// impersonate, and the rest has no use for them.
+// withoutImpersonation refuses a request that carries Impersonate-* headers,
+// as the root API server does: nothing on the console has a use for them.
 func withoutImpersonation(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		for name := range r.Header {

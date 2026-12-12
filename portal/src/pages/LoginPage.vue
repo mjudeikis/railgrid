@@ -127,13 +127,13 @@ async function revealTokenForm() {
 
       <div class="mt-6 space-y-3">
         <div
-          v-if="loginError"
+          v-if="loginError || auth.error"
           id="login-error"
           class="flex items-start gap-2 rounded-md bg-danger-subtle p-3 text-sm text-danger"
           role="alert"
         >
           <AlertCircle class="mt-0.5 size-4 shrink-0" :stroke-width="1.75" aria-hidden="true" />
-          {{ loginError }}
+          {{ loginError || auth.error }}
         </div>
 
         <button

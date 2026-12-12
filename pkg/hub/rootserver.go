@@ -22,6 +22,7 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"time"
 
@@ -72,6 +73,18 @@ func (s *Server) runRootAPIServer(ctx context.Context, kcpConfig *rest.Config, v
 	metav1.AddToGroupVersion(scheme, schema.GroupVersion{Group: "", Version: "v1"})
 	recommended := genericapiserver.NewRecommendedConfig(serializer.NewCodecFactory(scheme))
 	recommended.RequestTimeout = requestTimeout
+	// The console, on Options.ExternalURL, calls these across origins.
+	// kcp-operator's front proxy answers its preflights and marks the
+	// responses itself, for every path it forwards, and a second set of the
+	// same headers from here would be refused by the browser; embedded kcp's
+	// built-in proxy does not, so with embedded kcp this server does.
+	if s.opts.EmbeddedKCP {
+		consoleOrigin, err := originOf(s.opts.ExternalURL)
+		if err != nil {
+			return fmt.Errorf("--external-url: %w", err)
+		}
+		recommended.CorsAllowedOriginList = []string{"^" + regexp.QuoteMeta(consoleOrigin) + "$"}
+	}
 
 	// An API server will not install a resource group without OpenAPI models
 	// for its kinds. The resource-style virtual workspaces inherit this.

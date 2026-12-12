@@ -4,7 +4,7 @@ import type { AuthMode, StoredAuth } from '@/auth/types'
 import { loadAuth, saveAuth, clearAuth, parseClusterName, authSessionRevision, assertAuthSession } from '@/auth/token'
 import { authFetch, getBearerToken, resetSessionExpired } from '@/auth/session'
 import { fetchAuthConfig, fetchConsoleConfig, loginWithToken } from '@/lib/api'
-import { setApiOrigin } from '@/lib/apiOrigin'
+import { apiOrigin, setApiOrigin } from '@/lib/apiOrigin'
 import { STORAGE_KEYS } from '@/lib/constants'
 import { selfIdentity, selfURL } from '@/lib/tenancyApi'
 
@@ -93,10 +93,16 @@ export const useAuthStore = defineStore('auth', () => {
         // tokenLogin false means the hub disabled interactive token login
         // (e.g. OIDC-only deployments).
         authMode.value = config.oidc ? (config.tokenLogin ? 'both' : 'oidc') : 'token'
-      } catch {
+      } catch (e) {
         // The persisted bearer still works when auth discovery is
-        // temporarily unavailable. Keep the login form usable.
+        // temporarily unavailable. Keep the login form usable, and say
+        // where the API is: on a development stack the browser may not
+        // trust its certificate yet, which only a visit to it fixes.
         authMode.value = 'token'
+        const api = apiOrigin()
+        if (typeof window !== 'undefined' && api && api !== window.location.origin) {
+          error.value = `The API at ${api} did not answer (${e instanceof Error ? e.message : String(e)}). If it serves a certificate your browser does not trust, open ${api} once and accept it, then reload.`
+        }
       }
 
       // The bearer persisted in localStorage is the whole session: there is

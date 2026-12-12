@@ -7,13 +7,24 @@ import ts from 'typescript'
 const here = path.resolve(new URL('.', import.meta.url).pathname)
 
 async function loadBootstrap(authFetchImpl) {
+  const identitySource = await readFile(path.join(here, '../portalkit/agentIdentity.ts'), 'utf8')
+  const { outputText: identityOut } = ts.transpileModule(identitySource, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  const identityMod = { exports: {} }
+  new Function('module', 'exports', identityOut)(identityMod, identityMod.exports)
+
   const source = await readFile(path.join(here, 'studioAgentBootstrap.ts'), 'utf8')
-  const stripped = source.replace(/^import .*$/gm, '')
-  const { outputText } = ts.transpileModule(stripped, {
+  const { outputText } = ts.transpileModule(source, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
   const mod = { exports: {} }
-  new Function('module', 'exports', 'authFetch', outputText)(mod, mod.exports, authFetchImpl)
+  const req = id => {
+    if (id === '@/auth/session') return { authFetch: authFetchImpl }
+    if (id === '../portalkit/agentIdentity') return identityMod.exports
+    throw new Error(`Unexpected require: ${id}`)
+  }
+  new Function('module', 'exports', 'require', outputText)(mod, mod.exports, req)
   return mod.exports
 }
 

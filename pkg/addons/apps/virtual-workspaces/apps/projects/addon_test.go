@@ -279,6 +279,24 @@ func TestRequestDevelopmentAddonVerb(t *testing.T) {
 		t.Fatalf("expected Failed AddonRequest problem to override stale annotation, got %+v", failedView)
 	}
 
+	// Non-Failed, non-Deleting AddonRequest with empty Status.Addon clears stale timeout Problem and stays Pending so polling continues.
+	pendingProj := createProject(t, f, map[string]any{"displayName": "Slow App", "templateName": "addon", "repositoryMode": "none"})
+	pendingAR, err := addonrequests.New(addonrequests.DevelopmentName(pendingProj.Name), "Slow App (dev)", "railgrid:admin@example.com", addonrequests.StageDevelopment, true, pendingProj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.client.Create(t.Context(), pendingAR); err != nil {
+		t.Fatal(err)
+	}
+	if pendingProj.Annotations == nil {
+		pendingProj.Annotations = map[string]string{}
+	}
+	pendingProj.Annotations[addonrequests.DevelopmentAnnotation] = "the hub has not taken up the development add-on request yet"
+	pendingView := developmentAddonOf(t.Context(), f.client, pendingProj)
+	if pendingView == nil || pendingView.Problem != "" || pendingView.Phase != "Pending" {
+		t.Fatalf("expected Pending AddonRequest without addon name to clear stale problem and keep Pending phase, got %+v", pendingView)
+	}
+
 	// recordDevelopmentAddon persists annotation even after a 409 Conflict against a server object with nil Annotations.
 	nilAnnProj := &appsv1alpha1.Project{
 		ObjectMeta: metav1.ObjectMeta{Name: "nil-ann-proj", UID: "uid-nil-ann"},

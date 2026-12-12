@@ -27,5 +27,9 @@ describe('addonPreview helpers', () => {
     expect(canRequestDevelopmentAddon(unrequested)).toBe(true)
     expect(shouldPollDevelopmentAddon(unrequested)).toBe(false)
     expect(addonPreviewStatus(unrequested)).toMatchObject({ label: 'Not requested', tone: 'muted' })
+
+    const pending = { request: 'rr-dev', displayName: 'Slow App (dev)', phase: 'Pending', problem: '' }
+    expect(shouldPollDevelopmentAddon(pending)).toBe(true)
+    expect(addonPreviewStatus(pending)).toMatchObject({ label: 'Pending', tone: 'warning' })
   })
 })

@@ -294,7 +294,7 @@ func (c *conflictTemplateSwapClient) Update(ctx context.Context, obj client.Obje
 	if !c.swapped {
 		c.swapped = true
 		var stored appsv1alpha1.Project
-		if err := c.Client.Get(ctx, client.ObjectKey{Name: obj.GetName()}, &stored); err != nil {
+		if err := c.Get(ctx, client.ObjectKey{Name: obj.GetName()}, &stored); err != nil {
 			return err
 		}
 		stored.Spec.Template.Name = "web"

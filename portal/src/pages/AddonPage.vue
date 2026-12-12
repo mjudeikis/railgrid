@@ -34,7 +34,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { Loader2 } from 'lucide-vue-next'
 import type { AddonContext, AddonTarget } from '@/addons/addonContext'
 import { createAddonFetch } from '@/addons/addonFetch'
-import { legacyAppsRedirectPath, resolveAddonTarget } from '@/addons/addonNavigation'
+import { resolveAddonTarget } from '@/addons/addonNavigation'
 import { pointKubeconfigAt, withToken, workspaceSubPath } from '@/addons/addonKubeconfig'
 import { buildID, coreAddonScript, isOrganizationAddon, loadAddonScript, organizationAddonScript, type AddonScript } from '@/addons/addonScript'
 import { resourceRouteCatalog } from '@/addons/addonResourceRoutes'
@@ -92,24 +92,7 @@ const organization = computed(() => (isOrganizationAddon(name.value) ? tenant.or
 // The catalog decides: until it has answered for this workspace nothing loads.
 const catalogReady = computed(() =>
   addons.loaded && !!tenant.orgUUID && !!workspace.value && addons.scope === `${tenant.orgUUID}:${workspace.value.uuid}`)
-const legacyAppsRedirect = computed(() => {
-  if (!catalogReady.value || addon.value) return null
-  return legacyAppsRedirectPath(
-    name.value,
-    subPath.value,
-    addons.withPages.some(row => row.name === AGENTS_ADDON),
-  )
-})
 watch(subPath, () => { navSeq++ })
-
-watch(
-  legacyAppsRedirect,
-  target => {
-    if (!target) return
-    void router.replace({ path: scopePath(target), query: route.query, hash: route.hash })
-  },
-  { immediate: true },
-)
 const assistantAvailable = computed(() => overlay.available && name.value !== AGENTS_ADDON)
 const userKey = computed(() => auth.user?.userId || auth.user?.email || '')
 
@@ -557,10 +540,6 @@ onBeforeUnmount(() => {
         :action-busy="addons.loading"
         @action="tenant.orgUUID && workspace && addons.load(tenant.orgUUID, workspace.uuid)"
       />
-      <div v-else-if="legacyAppsRedirect" class="flex items-center gap-2 py-10 text-[12px] text-text-muted" role="status">
-        <Loader2 class="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-        Loading…
-      </div>
       <div v-else-if="!addon" class="rounded-lg border border-dashed border-border-default px-4 py-10 text-center">
         <h1 class="text-[13px] font-semibold text-text-primary">This add-on is not in this workspace</h1>
         <p class="mx-auto mt-1 max-w-sm text-[12px] text-text-secondary">

@@ -249,6 +249,14 @@ func developmentAddonOf(ctx context.Context, r client.Reader, p *appsv1alpha1.Pr
 		} else {
 			view.Problem = "The development add-on kubeconfig is not wired into this project's sandbox yet; have a workspace admin retry requesting the development add-on."
 		}
+	} else {
+		view.Problem = ""
+		if view.Phase == "" {
+			view.Phase = "Pending"
+		}
+		if view.Message == "" {
+			view.Message = "Waiting for the hub to take up the development add-on request…"
+		}
 	}
 	return view
 }

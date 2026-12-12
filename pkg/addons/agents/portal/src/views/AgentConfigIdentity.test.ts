@@ -1,8 +1,9 @@
 import ts from 'typescript'
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { describe, expect, it, vi } from 'vitest'
 import configSource from './AgentConfig.vue?raw'
 import { agentModels, agentToolConnections } from '../agent-config'
+import { APP_BUILDER_ROLE, WORKSPACE_TOOLS_ROLE } from '../api'
 import { serviceAccountSubject, subjectLabel, useGrantName } from '../access'
 import { condition } from '../types'
 
@@ -30,6 +31,8 @@ function mountIdentityLogic(options?: {
   authorityCurrent?: () => boolean
   revokeUse?: ReturnType<typeof vi.fn>
   revokeEdge?: ReturnType<typeof vi.fn>
+  grantWorkspaceRole?: ReturnType<typeof vi.fn>
+  revokeWorkspaceRole?: ReturnType<typeof vi.fn>
   agentAccess?: ReturnType<typeof vi.fn>
   save?: ReturnType<typeof vi.fn>
 }) {
@@ -57,11 +60,17 @@ function mountIdentityLogic(options?: {
   const toast = vi.fn()
   const revokeUseApi = options?.revokeUse ?? vi.fn(async () => undefined)
   const revokeEdgeApi = options?.revokeEdge ?? vi.fn(async () => undefined)
+  const grantWorkspaceRoleApi = options?.grantWorkspaceRole ?? vi.fn(async () => undefined)
+  const revokeWorkspaceRoleApi = options?.revokeWorkspaceRole ?? vi.fn(async () => undefined)
   const agentAccessApi = options?.agentAccess ?? vi.fn(async () => ({
     uses: [],
     edge: false,
     edgeManagedBy: 'agents',
     workspaceAccess: true,
+    appBuilder: false,
+    appBuilderBinding: '',
+    workspaceTools: false,
+    workspaceToolsBinding: '',
   }))
   const save = options?.save ?? vi.fn(async (_section, _patch, _label, onSuccess) => {
     onSuccess?.()
@@ -71,15 +80,20 @@ function mountIdentityLogic(options?: {
       agentAccess: agentAccessApi,
       revokeUse: revokeUseApi,
       revokeEdge: revokeEdgeApi,
+      grantWorkspaceRole: grantWorkspaceRoleApi,
+      revokeWorkspaceRole: revokeWorkspaceRoleApi,
     },
   }
 
   const bindings = new Function(
     'computed',
+    'reactive',
     'ref',
     'watch',
     'agent',
     'workspaceAccess',
+    'APP_BUILDER_ROLE',
+    'WORKSPACE_TOOLS_ROLE',
     'confirmDialog',
     'toast',
     'errorMessage',
@@ -98,19 +112,28 @@ function mountIdentityLogic(options?: {
       accessError,
       accessLoading,
       revoking,
+      roleUpdating,
+      roleFeedback,
       loadAccess,
       managedByLabel,
       workspaceAccessBadge,
+      appBuilderBadge,
+      workspaceToolsBadge,
       revokeUse,
       revokeOwn,
       setWorkspaceAccess,
+      setAppBuilder,
+      setWorkspaceTools,
     }`,
   )(
     computed,
+    reactive,
     ref,
     watch,
     agent,
     workspaceAccess,
+    APP_BUILDER_ROLE,
+    WORKSPACE_TOOLS_ROLE,
     confirmDialog,
     toast,
     (e: unknown) => (e instanceof Error ? e.message : String(e)),
@@ -131,6 +154,8 @@ function mountIdentityLogic(options?: {
     toast,
     revokeUseApi,
     revokeEdgeApi,
+    grantWorkspaceRoleApi,
+    revokeWorkspaceRoleApi,
     agentAccessApi,
     save,
     ...bindings,
@@ -275,6 +300,53 @@ describe('AgentConfig Identity section', () => {
     current = true
     await staleRevoke.revokeOwn('edge')
     expect(staleRevoke.revokeEdgeApi).not.toHaveBeenCalled()
+  })
+
+  it('grants and revokes app-builder and workspace-tools roles with appropriate confirmation', async () => {
+    const logic = mountIdentityLogic({ confirmResult: true })
+    await nextTick()
+    expect(logic.appBuilderBadge.value).toEqual({ status: 'Off', tone: 'muted' })
+    expect(logic.workspaceToolsBadge.value).toEqual({ status: 'Off', tone: 'muted' })
+
+    // Enabling app-builder grants immediately without confirmation.
+    await logic.setAppBuilder(true)
+    expect(logic.confirmDialog).not.toHaveBeenCalled()
+    expect(logic.grantWorkspaceRoleApi).toHaveBeenCalledWith(logic.agent.value, APP_BUILDER_ROLE)
+
+    // Enabling workspace-tools confirms first.
+    await logic.setWorkspaceTools(true)
+    expect(logic.confirmDialog).toHaveBeenCalledWith(expect.objectContaining({
+      title: 'Grant full workspace tools?',
+    }))
+    expect(logic.grantWorkspaceRoleApi).toHaveBeenCalledWith(logic.agent.value, WORKSPACE_TOOLS_ROLE)
+
+    // Revoking app-builder confirms first and passes detected binding name.
+    logic.access.value = {
+      uses: [],
+      edge: false,
+      workspaceAccess: true,
+      appBuilder: true,
+      appBuilderBinding: 'agent-assistant-app-builder',
+      workspaceTools: true,
+      workspaceToolsBinding: 'custom-tools-binding',
+    }
+    expect(logic.appBuilderBadge.value).toEqual({ status: 'Bound', tone: 'success' })
+    expect(logic.workspaceToolsBadge.value).toEqual({ status: 'Bound', tone: 'success' })
+
+    await logic.setAppBuilder(false)
+    expect(logic.revokeWorkspaceRoleApi).toHaveBeenCalledWith(logic.agent.value, APP_BUILDER_ROLE, 'agent-assistant-app-builder')
+
+    logic.access.value = {
+      uses: [],
+      edge: false,
+      workspaceAccess: true,
+      appBuilder: false,
+      appBuilderBinding: '',
+      workspaceTools: true,
+      workspaceToolsBinding: 'custom-tools-binding',
+    }
+    await logic.setWorkspaceTools(false)
+    expect(logic.revokeWorkspaceRoleApi).toHaveBeenCalledWith(logic.agent.value, WORKSPACE_TOOLS_ROLE, 'custom-tools-binding')
   })
 })
 

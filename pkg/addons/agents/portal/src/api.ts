@@ -157,6 +157,36 @@ export interface AccessGrant {
 // spec.workspaceAccess is on (README, Identity): reading the workspace and
 // calling the other add-ons' tools. Shown, never written here.
 export const WORKSPACE_ACCESS_ROLE = 'railgrid:workspace-access'
+export const APP_BUILDER_ROLE = 'railgrid:app-builder'
+export const WORKSPACE_TOOLS_ROLE = 'railgrid:workspace-tools'
+export type WorkspaceRoleName = typeof APP_BUILDER_ROLE | typeof WORKSPACE_TOOLS_ROLE
+
+const SA_PREFIX = 'agent'
+const SA_UID_LEN = 10
+const DNS1123_SUBDOMAIN_MAX = 253
+
+export async function agentServiceAccountName(agentName: string, uid: string): Promise<string> {
+  if (!agentName || !uid) return ''
+  const bytes = new TextEncoder().encode(uid)
+  const digest = await crypto.subtle.digest('SHA-256', bytes)
+  const hex = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('')
+  const suffix = hex.slice(0, SA_UID_LEN)
+  const room = DNS1123_SUBDOMAIN_MAX - SA_PREFIX.length - suffix.length - 2
+  const owner = agentName.length > room ? agentName.slice(0, room).replace(/[-.]+$/, '') : agentName
+  return `${SA_PREFIX}-${owner}-${suffix}`
+}
+
+export function agentAppBuilderGrantName(agent: string): string {
+  return `agent-${agent}-app-builder`.slice(0, DNS1123_SUBDOMAIN_MAX).replace(/[-.]+$/, '')
+}
+
+export function agentWorkspaceToolsGrantName(agent: string): string {
+  return `agent-${agent}-workspace-tools`.slice(0, DNS1123_SUBDOMAIN_MAX).replace(/[-.]+$/, '')
+}
+
+function agentWorkspaceRoleGrantName(agent: string, role: WorkspaceRoleName): string {
+  return role === APP_BUILDER_ROLE ? agentAppBuilderGrantName(agent) : agentWorkspaceToolsGrantName(agent)
+}
 
 // The agent's own binding to its machine.
 export function agentEdgeGrantName(agent: string): string {
@@ -179,6 +209,10 @@ export interface AgentAccess {
   // workspaceAccess is whether the add-on has bound the agent to the
   // workspace-access role (spec.workspaceAccess, reconciled).
   workspaceAccess: boolean
+  appBuilder: boolean
+  appBuilderBinding: string
+  workspaceTools: boolean
+  workspaceToolsBinding: string
 }
 
 export class ApiClient {
@@ -520,13 +554,87 @@ export class ApiClient {
       .map(role => [role.metadata.name, role.metadata.labels![OWNER_LABEL]]))
     const edgeManagedBy = !subject || !edgeName ? '' : bindings.find(binding => binding.roleRef.kind === 'ClusterRole' && ownedEdgeRoles.has(binding.roleRef.name) &&
       binding.metadata.labels?.[OWNER_LABEL] === ownedEdgeRoles.get(binding.roleRef.name) && (binding.subjects ?? []).some(item => sameSubject(item, subject)))?.metadata.labels?.[OWNER_LABEL] ?? ''
+    const findRoleBinding = (roleName: string, preferredName: string): string => {
+      if (!subject) return ''
+      const matching = bindings.filter(binding =>
+        binding.roleRef.kind === 'ClusterRole' &&
+        binding.roleRef.name === roleName &&
+        (binding.subjects ?? []).some(item => sameSubject(item, subject)),
+      )
+      if (!matching.length) return ''
+      return matching.find(b => b.metadata.name === preferredName)?.metadata.name ?? matching[0].metadata.name
+    }
+    const appBuilderBinding = findRoleBinding(APP_BUILDER_ROLE, agentAppBuilderGrantName(agent.metadata.name))
+    const workspaceToolsBinding = findRoleBinding(WORKSPACE_TOOLS_ROLE, agentWorkspaceToolsGrantName(agent.metadata.name))
     return {
       uses,
       edge: bound(agentEdgeGrantName(agent.metadata.name)),
       edgeManagedBy,
-      workspaceAccess: !!subject && bindings.some(binding => binding.roleRef.kind === 'ClusterRole' && binding.roleRef.name === WORKSPACE_ACCESS_ROLE &&
-        (binding.subjects ?? []).some(item => sameSubject(item, subject))),
+      workspaceAccess: !!findRoleBinding(WORKSPACE_ACCESS_ROLE, ''),
+      appBuilder: !!appBuilderBinding,
+      appBuilderBinding,
+      workspaceTools: !!workspaceToolsBinding,
+      workspaceToolsBinding,
     }
+  }
+
+  grantWorkspaceRole = async (agent: Agent, role: WorkspaceRoleName): Promise<void> => {
+    const saNamespace = agent.status?.serviceAccount?.namespace || 'default'
+    const saName = agent.status?.serviceAccount?.name
+      || (agent.metadata.uid ? await agentServiceAccountName(agent.metadata.name, agent.metadata.uid) : '')
+    if (!saName) throw new Error('The agent has no ServiceAccount yet: wait for IdentityReady.')
+    const subject = serviceAccountSubject(saNamespace, saName)
+    const name = agentWorkspaceRoleGrantName(agent.metadata.name, role)
+    const owner = agent.metadata.uid
+      ? [{ apiVersion: `${GROUP}/${VERSION}`, kind: 'Agent', name: agent.metadata.name, uid: agent.metadata.uid }]
+      : undefined
+    const agentLabel = agent.metadata.name.slice(0, 63).replace(/[-_.]+$/, '')
+    const labels = agentLabel ? { [RUN_AGENT_LABEL]: agentLabel } : undefined
+    await this.kube.apply(R.clusterrolebindings, {
+      apiVersion: 'rbac.authorization.k8s.io/v1',
+      kind: 'ClusterRoleBinding',
+      metadata: {
+        name,
+        ...(labels ? { labels } : {}),
+        ...(owner ? { ownerReferences: owner } : {}),
+      },
+      roleRef: { apiGroup: 'rbac.authorization.k8s.io', kind: 'ClusterRole', name: role },
+      subjects: [subject],
+    } as never, { force: true })
+  }
+
+  revokeWorkspaceRole = async (agent: Agent, role: WorkspaceRoleName, bindingName?: string): Promise<void> => {
+    const saNamespace = agent.status?.serviceAccount?.namespace || 'default'
+    const saName = agent.status?.serviceAccount?.name
+      || (agent.metadata.uid ? await agentServiceAccountName(agent.metadata.name, agent.metadata.uid) : '')
+    const ownName = agentWorkspaceRoleGrantName(agent.metadata.name, role)
+    const targetName = bindingName || ownName
+    if (!saName) {
+      await this.kube.delete(R.clusterrolebindings, ownName).catch(e => { if (!isKubeNotFound(e)) throw e })
+      return
+    }
+    const subject = serviceAccountSubject(saNamespace, saName)
+    let current: ClusterRoleBinding
+    try {
+      current = await this.kube.get(R.clusterrolebindings, targetName) as unknown as ClusterRoleBinding
+    } catch (e) {
+      if (isKubeNotFound(e)) return
+      throw e
+    }
+    const subjects = withoutSubject(current.subjects, subject)
+    if (targetName === ownName && !subjects.length) {
+      await this.kube.delete(R.clusterrolebindings, targetName, current.metadata.resourceVersion
+        ? { preconditions: { resourceVersion: current.metadata.resourceVersion } }
+        : {}).catch(e => { if (!isKubeNotFound(e)) throw e })
+      return
+    }
+    if (subjects.length === (current.subjects ?? []).length) return
+    await this.kube.update(R.clusterrolebindings, {
+      ...current,
+      apiVersion: 'rbac.authorization.k8s.io/v1',
+      kind: 'ClusterRoleBinding',
+      subjects,
+    } as never)
   }
 
   // grantUse lets subject use resource/name: the object's role, created if

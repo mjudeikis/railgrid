@@ -1,0 +1,131 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import path from 'node:path'
+import test from 'node:test'
+import ts from 'typescript'
+
+const here = path.resolve(new URL('.', import.meta.url).pathname)
+
+async function loadBootstrap(authFetchImpl) {
+  const source = await readFile(path.join(here, 'studioAgentBootstrap.ts'), 'utf8')
+  const stripped = source.replace(/^import .*$/gm, '')
+  const { outputText } = ts.transpileModule(stripped, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  })
+  const mod = { exports: {} }
+  new Function('module', 'exports', 'authFetch', outputText)(mod, mod.exports, authFetchImpl)
+  return mod.exports
+}
+
+function jsonResponse(status, body) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+  }
+}
+
+test('agentServiceAccountName matches Go workloadidentity.Name("agent", ...)', async () => {
+  const { agentServiceAccountName } = await loadBootstrap(async () => jsonResponse(404, {}))
+  assert.equal(
+    await agentServiceAccountName('workspace-assistant', '12345678-1234-1234-1234-1234567890ab'),
+    'agent-workspace-assistant-f4a29bc681',
+  )
+  assert.equal(
+    await agentServiceAccountName(`${'a'.repeat(250)}-.`, 'uid-long'),
+    `agent-${'a'.repeat(236)}-ff7b13fb89`,
+  )
+})
+
+test('grantAppBuilderRole creates binding, handles 409 update, and returns false on 403', async () => {
+  const calls = []
+  const mod = await loadBootstrap(async (url, init) => {
+    calls.push({ url, method: init?.method ?? 'GET', body: init?.body ? JSON.parse(init.body) : null })
+    if (init?.method === 'POST') return jsonResponse(201, {})
+    return jsonResponse(404, {})
+  })
+
+  const ok = await mod.grantAppBuilderRole('c-1', {
+    name: 'workspace-assistant',
+    uid: '12345678-1234-1234-1234-1234567890ab',
+  })
+  assert.equal(ok, true)
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].url, '/clusters/c-1/apis/rbac.authorization.k8s.io/v1/clusterrolebindings')
+  assert.equal(calls[0].body.metadata.name, 'agent-workspace-assistant-app-builder')
+  assert.equal(calls[0].body.roleRef.name, 'railgrid:app-builder')
+  assert.deepEqual(calls[0].body.subjects, [
+    { kind: 'ServiceAccount', namespace: 'default', name: 'agent-workspace-assistant-f4a29bc681' },
+  ])
+  assert.deepEqual(calls[0].body.metadata.ownerReferences, [
+    { apiVersion: 'agents.ai.railgrid.ai/v1alpha1', kind: 'Agent', name: 'workspace-assistant', uid: '12345678-1234-1234-1234-1234567890ab' },
+  ])
+
+  const conflictCalls = []
+  const conflictMod = await loadBootstrap(async (url, init) => {
+    conflictCalls.push({ url, method: init?.method ?? 'GET', body: init?.body ? JSON.parse(init.body) : null })
+    if (init?.method === 'POST') return jsonResponse(409, {})
+    if (!init?.method || init.method === 'GET') {
+      return jsonResponse(200, {
+        apiVersion: 'rbac.authorization.k8s.io/v1',
+        kind: 'ClusterRoleBinding',
+        metadata: { name: 'agent-workspace-assistant-app-builder', resourceVersion: '7' },
+        roleRef: { apiGroup: 'rbac.authorization.k8s.io', kind: 'ClusterRole', name: 'railgrid:app-builder' },
+        subjects: [{ kind: 'ServiceAccount', namespace: 'default', name: 'old-sa' }],
+      })
+    }
+    return jsonResponse(200, {})
+  })
+  assert.equal(
+    await conflictMod.grantAppBuilderRole('c-1', {
+      name: 'workspace-assistant',
+      uid: '12345678-1234-1234-1234-1234567890ab',
+    }),
+    true,
+  )
+  assert.equal(conflictCalls.map(c => c.method).join(','), 'POST,GET,PUT')
+  assert.equal(conflictCalls[2].body.subjects.length, 2)
+
+  const forbiddenMod = await loadBootstrap(async () => jsonResponse(403, {}))
+  assert.equal(
+    await forbiddenMod.grantAppBuilderRole('c-1', {
+      name: 'workspace-assistant',
+      uid: '12345678-1234-1234-1234-1234567890ab',
+    }),
+    false,
+  )
+})
+
+test('ensureWorkspaceAgent binds railgrid:app-builder on fresh creation only', async () => {
+  const createdCalls = []
+  const createdMod = await loadBootstrap(async (url, init) => {
+    createdCalls.push({ url, method: init?.method ?? 'GET', body: init?.body ? JSON.parse(init.body) : null })
+    if (url.endsWith('/agents') && !init?.method) return jsonResponse(200, { items: [] })
+    if (url.endsWith('/models')) return jsonResponse(200, { items: [{ metadata: { name: 'gpt-6-luna' }, spec: { default: true } }] })
+    if (url.endsWith('/agents') && init?.method === 'POST') {
+      return jsonResponse(201, {
+        metadata: { name: 'workspace-assistant', uid: '12345678-1234-1234-1234-1234567890ab' },
+      })
+    }
+    if (url.endsWith('/clusterrolebindings') && init?.method === 'POST') return jsonResponse(201, {})
+    return jsonResponse(404, {})
+  })
+
+  const agent = await createdMod.ensureWorkspaceAgent('c-1', [])
+  assert.equal(agent, 'workspace-assistant')
+  assert.ok(createdCalls.some(c => c.url.endsWith('/clusterrolebindings') && c.method === 'POST'))
+
+  const existingCalls = []
+  const existingMod = await loadBootstrap(async (url, init) => {
+    existingCalls.push({ url, method: init?.method ?? 'GET' })
+    if (url.endsWith('/agents') && !init?.method) return jsonResponse(200, { items: [] })
+    if (url.endsWith('/models')) return jsonResponse(200, { items: [{ metadata: { name: 'gpt-6-luna' } }] })
+    if (url.endsWith('/agents') && init?.method === 'POST') return jsonResponse(409, {})
+    if (url.endsWith('/agents/workspace-assistant')) {
+      return jsonResponse(200, { spec: { runtime: { model: { modelRef: { name: 'gpt-6-luna' } } } } })
+    }
+    return jsonResponse(404, {})
+  })
+  await existingMod.ensureWorkspaceAgent('c-1', [])
+  assert.equal(existingCalls.some(c => c.url.includes('clusterrolebindings')), false)
+})

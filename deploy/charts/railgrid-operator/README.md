@@ -112,7 +112,7 @@ things have to hold, and the operator checks none of them for you:
 A Platform runs `<spec.imageRegistry>/railgrid-<component>:<spec.version>`
 for the hub (`railgrid-hub`), the managed Dex (`railgrid-dex`) and each add-on
 (`railgrid-edges`, `railgrid-code`, `railgrid-infrastructure`, `railgrid-ai`,
-`railgrid-apps`, `railgrid-agents`). `spec.images` overrides one component
+`railgrid-agents`). `spec.images` overrides one component
 with a full image name. The managed Postgres runs `postgres:17` unless the
 spec says otherwise.
 
@@ -312,9 +312,9 @@ runtime kind; to list and delete pods and get and delete Jobs; and, with
 tenant network isolation on, to manage and **list/watch** NetworkPolicies. The
 add-on's README has the full table. A cluster-admin kubeconfig covers it.
 
-Add-ons that build on others wait for them: `apps` needs `ai`,
-`infrastructure` and `code`; `agents` needs `ai` and `edges`. Create a
-`PlatformAddon` for each; the order you create them in does not matter.
+Add-ons that build on others wait for them: `agents` needs `ai` and `edges` (and
+optionally uses `infrastructure` and `code`). Create a `PlatformAddon` for each;
+the order you create them in does not matter.
 
 ### A platform service
 

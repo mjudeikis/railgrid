@@ -10,10 +10,10 @@ package catalog
 
 import "strconv"
 
-// definitions are the six first-party add-ons, each after the ones it
+// definitions are the five first-party add-ons, each after the ones it
 // requires. Requires is filled from the manifests (load).
 func definitions() []Entry {
-	return []Entry{edges(), code(), infrastructure(), ai(), apps(), agents()}
+	return []Entry{edges(), code(), infrastructure(), ai(), agents()}
 }
 
 // commonSettings are the variables every add-on reads the same way.
@@ -339,8 +339,8 @@ func infrastructure() Entry {
 // ai is the workspace's model providers, models, skills and tool
 // connections. It keeps nothing outside kcp: a provider's key is a Secret of
 // the workspace, and the add-on has no database. The assistant store under
-// pkg/addons/ai/assistant is a library the apps and agents add-ons open on
-// their own databases.
+// pkg/addons/ai/assistant is a library the agents add-on opens on its own
+// database.
 func ai() Entry {
 	return Entry{
 		Name:      "ai",
@@ -356,60 +356,6 @@ func ai() Entry {
 		Config: []ConfigKey{
 			{Key: "allowPrivateEndpoints", Env: "RAILGRID_AI_ALLOW_PRIVATE_ENDPOINTS", Type: Bool},
 		},
-	}
-}
-
-// apps is App Studio. A project's working copy is files on the volume of the
-// replica that served the verbs that wrote it, which is what keeps the add-on
-// at one replica whatever its stores are.
-func apps() Entry {
-	settings := []Setting{
-		{
-			Name: "APPS_DATABASE_URL", Serve: true, Level: Recommended, Source: FromOperator, Secret: true,
-			Description: "Postgres URL of the add-on's store and the assistant's conversations. Unset, both are kept in memory and lost on restart.",
-		},
-		{
-			Name: "APPS_WORKSPACE_ROOT", Serve: true, Level: Recommended, Source: FromOperator, Default: "a directory under the temporary one",
-			Description: "directory of the projects' working copies: a volume.",
-		},
-		{
-			Name: "APPS_BLOB_STORE", Serve: true, Level: Optional, Source: FromConfig, Default: "file",
-			Description: "where the bytes of chat attachments and screenshots are kept: file or s3.",
-		},
-		{
-			Name: "APPS_BLOB_DIR", Serve: true, Level: Recommended, Source: FromOperator, Default: "a directory under the temporary one",
-			Description: "directory of the file blob store.",
-		},
-		{
-			Name: ActionsExternalURLEnv, Serve: true, Level: Recommended, Source: FromOperator,
-			Description: "kcp's public address, as an application the add-on generated reaches it from its sandbox on a runtime cluster to call its approved actions. An https URL. Unset, the application is told no address and cannot call them.",
-		},
-		{
-			Name: "RAILGRID_APPS_PREVIEW_INSECURE_SKIP_TLS_VERIFY", Serve: true, Level: Optional, Source: FromConfig, Default: "false",
-			Description: "true lets the preview probe accept a certificate it cannot verify: a runtime Gateway with a self-signed one. Otherwise a preview there is never reported ready.",
-		},
-	}
-	return Entry{
-		Name:      "apps",
-		Component: "railgrid-apps",
-		Port:      8087,
-		Database: &Database{
-			Env: "APPS_DATABASE_URL", Level: Recommended,
-			Description: "project thumbnails, and the assistant's sessions, turns, transcripts and attachment receipts",
-		},
-		DataDirs: []DataDir{
-			{Env: "APPS_WORKSPACE_ROOT", Subdir: "workspaces", Durable: true, Description: "the projects' working copies"},
-			{Env: "APPS_BLOB_DIR", Subdir: "blobs", Durable: true, Description: "chat attachments and screenshots of the file blob store"},
-		},
-		Replicas: Replicas{
-			Max:         1,
-			Description: "one replica: a working copy is on the volume of the replica that wrote it. Replace the pod, do not roll it, when the volume cannot be mounted twice.",
-		},
-		Settings: append(settings, s3Settings("APPS")...),
-		Config: append([]ConfigKey{
-			{Key: "previewInsecureSkipTLSVerify", Env: "RAILGRID_APPS_PREVIEW_INSECURE_SKIP_TLS_VERIFY", Type: Bool},
-			{Key: "blobStore", Env: "APPS_BLOB_STORE", Type: String, Enum: storeKinds},
-		}, s3Config("APPS")...),
 	}
 }
 

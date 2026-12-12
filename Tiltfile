@@ -237,21 +237,12 @@ ADDONS = {
         'ignore': ['pkg/addons/ai/portal/dist', 'pkg/addons/ai/portal/node_modules'],
         'readyz': 'https://localhost:8085/readyz',
     },
-    # App Studio. Kept in ADDONS for explicit `--addons=...,apps` runs and
-    # catalog checks; DEFAULT_ADDONS below runs the unified agents add-on instead.
-    'apps': {
-        'deps': ['pkg/addons/apps', 'pkg/addons/sdk', 'pkg/addons/ai/assistant', 'pkg/addons/ai/resolve', 'portal/src/portalkit', 'portal/src/agentkit', 'portal/src/addons'],
-        'ignore': ['pkg/addons/apps/portal/dist', 'pkg/addons/apps/portal/node_modules'],
-        'readyz': 'https://localhost:8087/readyz',
-        'requires': ['ai', 'infrastructure', 'code'],
-        'resource_deps': ['postgres'],
-    },
     # Unified Agents (consolidated Studio + Projects + Agents engine). It
     # optionally claims ai, edges, infrastructure, and code, and keeps its
     # turns, workspaces, and records in dev Postgres and disk.
     'agents': {
         'deps': ['pkg/addons/agents', 'pkg/addons/apps', 'pkg/addons/sdk', 'pkg/addons/ai/assistant', 'portal/src/portalkit', 'portal/src/agentkit', 'portal/src/addons'],
-        'ignore': ['pkg/addons/agents/portal/dist', 'pkg/addons/agents/portal/node_modules', 'pkg/addons/apps/portal/dist', 'pkg/addons/apps/portal/node_modules'],
+        'ignore': ['pkg/addons/agents/portal/dist', 'pkg/addons/agents/portal/node_modules'],
         'readyz': 'https://localhost:8089/readyz',
         'requires': ['ai', 'edges', 'infrastructure', 'code'],
         'resource_deps': ['postgres'],

@@ -50,8 +50,8 @@ type ServeInput struct {
 	// KubeconfigPath is the mounted kubeconfig init wrote.
 	KubeconfigPath string
 	// ExternalURL is kcp's public address (Platform.spec.externalURL). The
-	// edges add-on requires it; code, agents and apps use it, apps under a
-	// name of its own; the rest do not read it.
+	// edges add-on requires it; code and agents use it; the rest do not
+	// read it.
 	ExternalURL string
 	// ExternalCAFile is a mounted CA bundle the public address is verified
 	// with, for the edges add-on to hand to agents. Empty is their system

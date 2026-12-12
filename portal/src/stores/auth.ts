@@ -74,14 +74,21 @@ export const useAuthStore = defineStore('auth', () => {
 
   async function initializeAuth() {
     try {
+      // Where kcp is, from the hub: every API request from here on goes
+      // there, the sign-in configuration's included. Without it the console
+      // would send them to its own address, where nothing answers them, so
+      // it does not go on: the login page shows why. The standalone Vite
+      // dev server has no /config.json and the API on its own origin.
       try {
-        // Where kcp is, from the hub: every API request from here on goes
-        // there, the sign-in configuration's included.
-        try {
-          setApiOrigin((await fetchConsoleConfig()).apiUrl)
-        } catch {
-          // The standalone dev server: the API is on this origin.
+        setApiOrigin((await fetchConsoleConfigWithRetries()).apiUrl)
+      } catch (e) {
+        if (!import.meta.env.DEV) {
+          error.value = `The console cannot read its configuration (${e instanceof Error ? e.message : String(e)}); reload the page to try again.`
+          authMode.value = 'token'
+          return
         }
+      }
+      try {
         const config = await fetchAuthConfig()
         // tokenLogin false means the hub disabled interactive token login
         // (e.g. OIDC-only deployments).
@@ -117,6 +124,21 @@ export const useAuthStore = defineStore('auth', () => {
       // until a retained bearer has been checked and, if needed, refreshed.
       initialized.value = true
     }
+  }
+
+  // fetchConsoleConfigWithRetries asks for /config.json a few times before
+  // giving up: a hub that is restarting answers again within seconds.
+  async function fetchConsoleConfigWithRetries(attempts = 3) {
+    let lastError: unknown
+    for (let i = 0; i < attempts; i++) {
+      try {
+        return await fetchConsoleConfig()
+      } catch (e) {
+        lastError = e
+        if (i + 1 < attempts) await new Promise(resolve => setTimeout(resolve, 1000 * (i + 1)))
+      }
+    }
+    throw lastError
   }
 
   async function loginStatic(staticToken: string) {

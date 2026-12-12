@@ -35,6 +35,9 @@ import (
 // by itself: where kcp's API is.
 const consoleConfigPath = "/config.json"
 
+// apiPathPrefixes are kcp's paths, which the console's address never serves.
+var apiPathPrefixes = []string{"/services", "/clusters", "/apis", "/api"}
+
 // webHandler is the hub's public address: Options.ExternalURL routes here.
 // It is the console and nothing else: static files, the add-ons'
 // micro-frontends and the MCP App sandbox under it, its configuration, and
@@ -62,8 +65,23 @@ func webHandler(apiURL string, console http.Handler) http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write(config)
 	})
-	mux.Handle("/", console)
+	mux.Handle("/", withoutAPIPaths(console))
 	return withoutImpersonation(mux)
+}
+
+// withoutAPIPaths answers kcp's paths with a plain not-found instead of the
+// console's page: an API request on the console's address is a client that
+// did not learn where the API is, and a 200 with HTML would hide that.
+func withoutAPIPaths(console http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for _, prefix := range apiPathPrefixes {
+			if r.URL.Path == prefix || strings.HasPrefix(r.URL.Path, prefix+"/") {
+				http.NotFound(w, r)
+				return
+			}
+		}
+		console.ServeHTTP(w, r)
+	})
 }
 
 // withoutImpersonation refuses a request that carries Impersonate-* headers,

@@ -218,14 +218,33 @@ func (h *Handler) validateRedirectURI(redirectURI string) error {
 	return nil
 }
 
-// isHubOrigin reports whether u is on the hub's own host: the console's
-// callbacks are, the CLI's loopback one is not.
+// isHubOrigin reports whether u is on the console's origin: the console's
+// callbacks are, the CLI's loopback one (plain http on a port of its own) is
+// not, even when the console is reached by the same address.
 func (h *Handler) isHubOrigin(u *url.URL) bool {
 	hub, err := url.Parse(h.hubExternalURL)
 	if err != nil || hub.Hostname() == "" {
 		return false
 	}
-	return strings.EqualFold(u.Hostname(), hub.Hostname())
+	return webOrigin(u) == webOrigin(hub)
+}
+
+// webOrigin is u's origin, scheme://host[:port], with the scheme's default
+// port left out, so that two spellings of one origin compare equal.
+func webOrigin(u *url.URL) string {
+	scheme := strings.ToLower(u.Scheme)
+	host := strings.ToLower(u.Hostname())
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	port := u.Port()
+	if (scheme == "https" && port == "443") || (scheme == "http" && port == "80") {
+		port = ""
+	}
+	if port != "" {
+		host += ":" + port
+	}
+	return scheme + "://" + host
 }
 
 // HandleCallback handles the OIDC callback after authentication.

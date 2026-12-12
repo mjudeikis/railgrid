@@ -37,8 +37,7 @@ func TestWebHandler(t *testing.T) {
 		"/organization-addons/o1/a/d/main.js": "console",
 		"/mcp-app-sandbox.html":               "console",
 		"/app-access":                         "console",
-		"/services/authentication/config":     "console",
-		"/services/mcp/clusters/abc/mcp":      "console",
+		"/servicesx":                          "console",
 		"/config.json":                        `{"apiUrl":"https://api.example.com"}`,
 		"/healthz":                            "ok",
 		"/readyz":                             "ok",
@@ -48,6 +47,15 @@ func TestWebHandler(t *testing.T) {
 		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "https://console.example"+path, nil))
 		if rec.Code != http.StatusOK || rec.Body.String() != want {
 			t.Errorf("%s: %d %q, want 200 %q", path, rec.Code, rec.Body.String(), want)
+		}
+	}
+	// kcp's paths are not the console's: a client that sends them here gets
+	// a not-found, not the console's page.
+	for _, path := range []string{"/services/authentication/config", "/services/mcp/clusters/abc/mcp", "/services/tenancy/apis", "/clusters/abc/apis/x/v1/things", "/apis", "/api/v1"} {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "https://console.example"+path, nil))
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("%s: %d, want 404", path, rec.Code)
 		}
 	}
 	// Impersonate-* headers are refused on every path, by whoever sends them.

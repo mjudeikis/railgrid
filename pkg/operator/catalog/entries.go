@@ -320,7 +320,11 @@ func infrastructure() Entry {
 				Description: "false turns the development-preview bridge off.",
 			},
 			{
-				Name: "RAILGRID_PREVIEW_BRIDGE_PORTAL_ORIGINS", Serve: true, Level: Optional, Source: FromUser, Default: "the origin of the hub's public URL",
+				Name: ConsoleURLEnv, Serve: true, Level: Recommended, Source: FromOperator,
+				Description: "the console's public address: the origin the development-preview bridge answers by default.",
+			},
+			{
+				Name: "RAILGRID_PREVIEW_BRIDGE_PORTAL_ORIGINS", Serve: true, Level: Optional, Source: FromUser, Default: "the origin of " + ConsoleURLEnv + ", else of the hub's public URL",
 				Description: "comma-separated portal origins the preview bridge answers.",
 			},
 		},

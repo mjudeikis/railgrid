@@ -492,7 +492,7 @@ func (s *Server) requestDevelopmentAddonVerb(w http.ResponseWriter, r *http.Requ
 		verbs.WriteError(w, r, call, err)
 		return
 	}
-	verbs.WriteResult(w, r, call, developmentAddonOf(ctx, call.Workspace.Client, p))
+	verbs.WriteResult(w, r, call, s.developmentAddonOf(ctx, call.Cluster, call.Workspace.Client, p))
 }
 
 // defaultProjectSpec is a new project: private, with an empty memory and a

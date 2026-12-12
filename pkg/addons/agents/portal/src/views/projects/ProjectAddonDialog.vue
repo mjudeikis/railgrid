@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { Blocks, X } from 'lucide-vue-next'
 import InlineNotification from '@portal/portalkit/InlineNotification.vue'
 import LoadingSkeleton from '@portal/portalkit/LoadingSkeleton.vue'
@@ -21,6 +21,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   close: []
   'open-thread': [projectName: string]
+  updated: [addon: ProjectDevelopmentAddon]
 }>()
 
 const POLL_INITIAL_MS = 2_000
@@ -33,12 +34,14 @@ const error = ref('')
 const requestError = ref('')
 const addon = ref<ProjectDevelopmentAddon | null>(props.initialAddon ?? null)
 const resolvedTemplate = ref(props.templateName || '')
+const closeButtonRef = ref<HTMLButtonElement | null>(null)
 
 let serial = 0
 let requestSeq = 0
 let pollDelay = POLL_INITIAL_MS
 let pollAttempts = 0
-let pollTimer: number | undefined
+let pollTimer: ReturnType<typeof setTimeout> | undefined
+let previouslyFocused: HTMLElement | null = null
 let unmounted = false
 
 const title = computed(() => addon.value?.displayName || props.projectDisplayName || props.projectName)
@@ -46,7 +49,7 @@ const status = computed(() => (addon.value ? addonPreviewStatus(addon.value) : n
 
 function clearPoll(): void {
   if (pollTimer !== undefined) {
-    window.clearTimeout(pollTimer)
+    clearTimeout(pollTimer)
     pollTimer = undefined
   }
 }
@@ -56,7 +59,7 @@ function schedulePoll(): void {
   if (pollAttempts >= MAX_POLL_ATTEMPTS) return
   pollAttempts += 1
   clearPoll()
-  pollTimer = window.setTimeout(() => { void refresh() }, pollDelay)
+  pollTimer = setTimeout(() => { void refresh() }, pollDelay)
   pollDelay = Math.min(pollDelay * 2, POLL_MAX_MS)
 }
 
@@ -79,12 +82,15 @@ async function refresh(options: { resetBackoff?: boolean } = {}): Promise<void> 
     if (view.template) resolvedTemplate.value = view.template
     if (view.developmentAddon) {
       addon.value = view.developmentAddon
+      emit('updated', view.developmentAddon)
       if (shouldPollDevelopmentAddon(view.developmentAddon)) {
         schedulePoll()
       } else {
         pollDelay = POLL_INITIAL_MS
         pollAttempts = 0
       }
+    } else if (!addon.value) {
+      error.value = 'This project does not have a development add-on configured.'
     }
   } catch (err) {
     if (currentSerial !== serial || unmounted || !props.open || props.projectName !== name || props.api.cluster !== cluster) return
@@ -106,6 +112,7 @@ async function handleRequestAddon(): Promise<void> {
     const next = await requestDevelopmentAddon(props.api.ctx, name)
     if (seq !== requestSeq || unmounted || !props.open || props.projectName !== name || props.api.cluster !== cluster) return
     addon.value = next
+    emit('updated', next)
     await refresh({ resetBackoff: true })
   } catch (err) {
     if (seq !== requestSeq || unmounted || !props.open || props.projectName !== name || props.api.cluster !== cluster) return
@@ -123,7 +130,7 @@ function onKeydown(event: KeyboardEvent): void {
 
 watch(
   [() => props.open, () => props.projectName, () => props.api.cluster],
-  ([open]) => {
+  ([open], prev) => {
     serial += 1
     requestSeq += 1
     clearPoll()
@@ -139,6 +146,15 @@ watch(
       window.removeEventListener('keydown', onKeydown)
       if (open) window.addEventListener('keydown', onKeydown)
     }
+    if (open && !prev?.[0] && typeof document !== 'undefined') {
+      previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null
+      void nextTick(() => {
+        closeButtonRef.value?.focus()
+      })
+    } else if (!open && prev?.[0]) {
+      if (previouslyFocused?.isConnected) previouslyFocused.focus()
+      previouslyFocused = null
+    }
     if (open && props.projectName) {
       void refresh({ resetBackoff: true })
     }
@@ -148,10 +164,13 @@ watch(
 
 onBeforeUnmount(() => {
   unmounted = true
+  requestSeq += 1
   clearPoll()
   if (typeof window !== 'undefined') {
     window.removeEventListener('keydown', onKeydown)
   }
+  if (previouslyFocused?.isConnected) previouslyFocused.focus()
+  previouslyFocused = null
 })
 </script>
 
@@ -171,7 +190,7 @@ onBeforeUnmount(() => {
           <h3>{{ title }}</h3>
           <StatusBadge v-if="status" :status="status.label" :tone="status.tone" />
         </div>
-        <button type="button" class="k-icon-action" aria-label="Close add-on dialog" @click="emit('close')">
+        <button ref="closeButtonRef" type="button" class="k-icon-action" aria-label="Close add-on dialog" @click="emit('close')">
           <X :size="15" :stroke-width="2" aria-hidden="true" />
         </button>
       </header>

@@ -776,7 +776,7 @@ func TestOperatorObjects(t *testing.T) {
 		"additionalPathMappings": mappings,
 		"extraArgs": []any{
 			"--shard-peer-kubeconfig=/etc/kcp-front-proxy/kubeconfig/kubeconfig",
-			"--unauthenticated-paths=/services/authentication,/auth/apps,/services/billing",
+			"--unauthenticated-paths=/services/authentication,/services/tenancy,/services/extensions,/services/management,/services/mcp,/auth/apps,/services/billing",
 			"--cors-allowed-origins=^https://console\\.example\\.com$",
 		},
 		"extraVolumes": []any{map[string]any{

@@ -25,6 +25,7 @@ import (
 	"encoding/json"
 	stderrors "errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -71,6 +72,12 @@ const (
 	// what a client needs to find them. The hub keeps it in step with the
 	// workspace's bindings, like the tenant-admin role.
 	WorkspaceToolsRoleName = "railgrid:workspace-tools"
+
+	// AppBuilderRoleName is the ClusterRole a workspace admin may bind to an
+	// Agent's ServiceAccount so it can create and iterate on development
+	// projects under apps.ai.railgrid.ai without holding full workspace write
+	// permissions or production promotion / project deletion access.
+	AppBuilderRoleName = "railgrid:app-builder"
 
 	// tokenMarkAnnotation carries the hub's mark of a Token ServiceAccount.
 	tokenMarkAnnotation = "tenants.railgrid.ai/token-mark"
@@ -168,8 +175,68 @@ func workspaceAccessRules(bound []rbacv1.PolicyRule, readOnlyVerbs ...[]rbacv1.P
 	return rules
 }
 
-// syncWorkspaceToolsRole brings the tools role and the access role of a team
-// workspace to the add-ons it has bound. Idempotent.
+// appBuilderAllowedVerbs restricts railgrid:app-builder to development app
+// creation and iteration under apps.ai.railgrid.ai, excluding production
+// promotion, release publishing, project deletion, preview sharing changes,
+// and external integrations.
+var appBuilderAllowedVerbs = map[string][]string{
+	"mcp":                                    {"create", "get"},
+	"studios":                                {"get", "list", "watch", "create"},
+	"projects":                               {"get", "list", "watch"},
+	"studios/create-project":                 {"create"},
+	"studios/create-project-stream":          {"create"},
+	"studios/create-readiness":               {"get"},
+	"studios/development-templates":          {"get"},
+	"studios/plan":                           {"create"},
+	"projects/view":                          {"get"},
+	"projects/checkpoints":                   {"get"},
+	"projects/files":                         {"get"},
+	"projects/files-content":                 {"get", "update", "delete"},
+	"projects/files-raw":                     {"get"},
+	"projects/files-upload":                  {"create"},
+	"projects/scaffold":                      {"create"},
+	"projects/hydrate-workspace":             {"create"},
+	"projects/restore-workspace":             {"create"},
+	"projects/sync-development":              {"create"},
+	"projects/restart-development":           {"create"},
+	"projects/development-logs":              {"get"},
+	"projects/development-status":            {"get"},
+	"projects/preview":                       {"get"},
+	"projects/authorize-development-preview": {"create"},
+	"projects/thumbnail":                     {"get"},
+}
+
+// appBuilderRules is the scoped development app-builder role of a team
+// workspace (AppBuilderRoleName): discovery from workspaceToolsRules(nil) plus
+// the allowlisted apps.ai.railgrid.ai resources and development verbs from
+// bound.
+func appBuilderRules(bound []rbacv1.PolicyRule) []rbacv1.PolicyRule {
+	rules := workspaceToolsRules(nil)
+	seen := make(map[string]bool, len(appBuilderAllowedVerbs))
+	for _, rule := range bound {
+		if len(rule.APIGroups) != 1 || rule.APIGroups[0] != "apps.ai.railgrid.ai" || len(rule.Resources) != 1 {
+			continue
+		}
+		res := rule.Resources[0]
+		if seen[res] {
+			continue
+		}
+		verbs, ok := appBuilderAllowedVerbs[res]
+		if !ok {
+			continue
+		}
+		seen[res] = true
+		rules = append(rules, rbacv1.PolicyRule{
+			APIGroups: []string{"apps.ai.railgrid.ai"},
+			Resources: []string{res},
+			Verbs:     slices.Clone(verbs),
+		})
+	}
+	return rules
+}
+
+// syncWorkspaceToolsRole brings the tools, access, and app-builder roles of a
+// team workspace to the add-ons it has bound. Idempotent.
 func (b *Bootstrapper) syncWorkspaceToolsRole(ctx context.Context, orgUUID, wsUUID string) error {
 	bound, readOnlyVerbs, err := b.boundAddonRulesWithReadOnly(ctx, orgUUID, wsUUID)
 	if err != nil {
@@ -180,6 +247,9 @@ func (b *Bootstrapper) syncWorkspaceToolsRole(ctx context.Context, orgUUID, wsUU
 		return fmt.Errorf("creating tenant client for %s/%s: %w", orgUUID, wsUUID, err)
 	}
 	if err := ensureClusterRole(ctx, client, WorkspaceToolsRoleName, workspaceToolsRules(bound)); err != nil {
+		return err
+	}
+	if err := ensureClusterRole(ctx, client, AppBuilderRoleName, appBuilderRules(bound)); err != nil {
 		return err
 	}
 	return ensureClusterRole(ctx, client, workloadidentity.WorkspaceAccessRoleName, workspaceAccessRules(bound, readOnlyVerbs))

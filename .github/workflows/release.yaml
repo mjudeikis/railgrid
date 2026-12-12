@@ -77,7 +77,6 @@ jobs:
           - { name: code,           dockerfile: deploy/Dockerfile.code }
           - { name: infrastructure, dockerfile: deploy/Dockerfile.infrastructure }
           - { name: ai,             dockerfile: deploy/Dockerfile.ai }
-          - { name: apps,           dockerfile: deploy/Dockerfile.apps }
           - { name: agents,         dockerfile: deploy/Dockerfile.agents }
           # The infrastructure add-on's companion images.
           - { name: access-proxy,   dockerfile: deploy/Dockerfile.access-proxy }

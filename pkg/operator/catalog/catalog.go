@@ -226,7 +226,7 @@ const (
 	// to something outside the cluster (edges, code, agents).
 	ExternalURLEnv = "RAILGRID_HUB_EXTERNAL_URL"
 
-	// ActionsExternalURLEnv is the same address under the name the apps
+	// ActionsExternalURLEnv is the same address under the name the agents
 	// add-on reads it by: where an application it generated, running on a
 	// runtime cluster, reaches kcp to call its actions.
 	ActionsExternalURLEnv = "RAILGRID_ACTIONS_EXTERNAL_URL"

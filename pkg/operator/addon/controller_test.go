@@ -669,8 +669,13 @@ func TestRequiredAddons(t *testing.T) {
 }
 
 func TestDependentsAreReconciledWhenARequirementChanges(t *testing.T) {
-	// apps requires ai too, but this one is another Platform's.
-	foreign := testAddon("apps", func(a *operatorv1alpha1.PlatformAddon) { a.Spec.PlatformRef.Name = "other" })
+	// foreign requires ai and code too, but this one is another Platform's.
+	foreign := testAddon("foreign", func(a *operatorv1alpha1.PlatformAddon) {
+		a.Spec.PlatformRef.Name = "other"
+		a.Spec.Custom = &operatorv1alpha1.CustomAddon{
+			Requires: []operatorv1alpha1.AddonRequirement{{Name: "ai"}, {Name: "code"}},
+		}
+	})
 	h := newHarness(t, testAddon("ai"), testAddon("edges"), testAddon("agents"), foreign, testAddon("code"))
 
 	var got []string
@@ -694,8 +699,8 @@ func TestDependentsAreReconciledWhenARequirementChanges(t *testing.T) {
 	for _, request := range h.reconciler.dependents(t.Context(), otherCode) {
 		otherGot = append(otherGot, request.Name)
 	}
-	if !slices.Equal(otherGot, []string{"apps"}) {
-		t.Fatalf("on platform other only apps uses code, got %v", otherGot)
+	if !slices.Equal(otherGot, []string{"foreign"}) {
+		t.Fatalf("on platform other only foreign uses code, got %v", otherGot)
 	}
 	unusedCode := testAddon("code", func(a *operatorv1alpha1.PlatformAddon) { a.Spec.PlatformRef.Name = "unused" })
 	if got := h.reconciler.dependents(t.Context(), unusedCode); len(got) != 0 {

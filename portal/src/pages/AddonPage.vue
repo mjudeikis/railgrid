@@ -126,14 +126,9 @@ function goBackToThread(): void {
 }
 
 function expectsFullBleed(addonName: string, path: string): boolean {
+  if (addonName !== AGENTS_ADDON) return false
   const [head, second] = path.replace(/^\/+|\/+$/g, '').split('/').filter(Boolean)
-  if (addonName === 'agents') {
-    return head === 'threads' || (head === 'projects' && Boolean(second))
-  }
-  if (addonName !== 'apps') return false
-  if (!head) return false
-  if (head === '~projects') return Boolean(second)
-  return !head.startsWith('~')
+  return head === 'threads' || (head === 'projects' && Boolean(second))
 }
 
 const pendingFullBleed = computed(() =>

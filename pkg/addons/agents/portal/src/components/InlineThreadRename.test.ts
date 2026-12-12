@@ -244,7 +244,7 @@ describe('ThreadRailItem inline double-click rename', () => {
 })
 
 describe('ChatTitleControl inline double-click rename', () => {
-  it('starts only on double-click or Enter/F2, focuses and selects, and commits once on Enter/blur', async () => {
+  it('starts only on double-click or Enter/Space/F2, focuses and selects, and commits once on Enter/blur', async () => {
     expect(titleControlSource).not.toContain('@click=')
     expect(titleControlSource).toContain('@dblclick.stop.prevent="startEditing"')
     expect(titleControlSource).toContain('aria-label="Rename chat"')
@@ -263,10 +263,18 @@ describe('ChatTitleControl inline double-click rename', () => {
       ctrl.props.busy = false
       expect(ctrl.emitted).toHaveLength(1)
 
-      ctrl.onButtonKeydown({ key: ' ', preventDefault: vi.fn() } as unknown as KeyboardEvent)
+      const unrelatedPrevent = vi.fn()
+      ctrl.onButtonKeydown({ key: 'Tab', preventDefault: unrelatedPrevent } as unknown as KeyboardEvent)
+      ctrl.onButtonKeydown({ key: 'a', preventDefault: unrelatedPrevent } as unknown as KeyboardEvent)
+      expect(unrelatedPrevent).not.toHaveBeenCalled()
       expect(ctrl.emitted).toHaveLength(1)
-      ctrl.onButtonKeydown({ key: 'F2', preventDefault: vi.fn() } as unknown as KeyboardEvent)
-      expect(ctrl.emitted).toHaveLength(2)
+
+      for (const key of ['Enter', ' ', 'F2']) {
+        const preventDefault = vi.fn()
+        ctrl.onButtonKeydown({ key, preventDefault } as unknown as KeyboardEvent)
+        expect(preventDefault).toHaveBeenCalledTimes(1)
+      }
+      expect(ctrl.emitted).toHaveLength(4)
 
       const inputFocus = vi.fn()
       const inputSelect = vi.fn()
@@ -284,7 +292,7 @@ describe('ChatTitleControl inline double-click rename', () => {
       ctrl.onInputKeydown({ key: 'Enter', isComposing: false, preventDefault: vi.fn() } as unknown as KeyboardEvent)
       ctrl.commit(false)
       await nextTick()
-      expect(ctrl.emitted.slice(2)).toEqual([{ event: 'save', args: ['Thread Beta'] }])
+      expect(ctrl.emitted.slice(4)).toEqual([{ event: 'save', args: ['Thread Beta'] }])
       expect(btnFocus).toHaveBeenCalledTimes(1)
     } finally {
       ctrl.scope.stop()

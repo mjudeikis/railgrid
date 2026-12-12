@@ -73,7 +73,7 @@ function onInputKeydown(event: KeyboardEvent): void {
 }
 
 function onButtonKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Enter' || event.key === 'F2') {
+  if (event.key === 'Enter' || event.key === ' ' || event.key === 'F2') {
     event.preventDefault()
     startEditing()
   }

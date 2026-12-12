@@ -177,11 +177,12 @@ func workspaceAccessRules(bound []rbacv1.PolicyRule, readOnlyVerbs ...[]rbacv1.P
 
 // appBuilderAllowedVerbs restricts railgrid:app-builder to development app
 // creation and iteration under apps.ai.railgrid.ai, excluding production
-// promotion, release publishing, project deletion, and external integrations.
+// promotion, release publishing, project deletion, preview sharing changes,
+// and external integrations.
 var appBuilderAllowedVerbs = map[string][]string{
 	"mcp":                                    {"create", "get"},
 	"studios":                                {"get", "list", "watch", "create"},
-	"projects":                               {"get", "list", "watch", "create"},
+	"projects":                               {"get", "list", "watch"},
 	"studios/create-project":                 {"create"},
 	"studios/create-project-stream":          {"create"},
 	"studios/create-readiness":               {"get"},
@@ -200,9 +201,8 @@ var appBuilderAllowedVerbs = map[string][]string{
 	"projects/restart-development":           {"create"},
 	"projects/development-logs":              {"get"},
 	"projects/development-status":            {"get"},
-	"projects/preview":                       {"get", "create", "delete"},
+	"projects/preview":                       {"get"},
 	"projects/authorize-development-preview": {"create"},
-	"projects/request-development-addon":     {"create"},
 	"projects/thumbnail":                     {"get"},
 }
 
@@ -212,17 +212,23 @@ var appBuilderAllowedVerbs = map[string][]string{
 // bound.
 func appBuilderRules(bound []rbacv1.PolicyRule) []rbacv1.PolicyRule {
 	rules := workspaceToolsRules(nil)
+	seen := make(map[string]bool, len(appBuilderAllowedVerbs))
 	for _, rule := range bound {
 		if len(rule.APIGroups) != 1 || rule.APIGroups[0] != "apps.ai.railgrid.ai" || len(rule.Resources) != 1 {
 			continue
 		}
-		verbs, ok := appBuilderAllowedVerbs[rule.Resources[0]]
+		res := rule.Resources[0]
+		if seen[res] {
+			continue
+		}
+		verbs, ok := appBuilderAllowedVerbs[res]
 		if !ok {
 			continue
 		}
+		seen[res] = true
 		rules = append(rules, rbacv1.PolicyRule{
 			APIGroups: []string{"apps.ai.railgrid.ai"},
-			Resources: []string{rule.Resources[0]},
+			Resources: []string{res},
 			Verbs:     slices.Clone(verbs),
 		})
 	}

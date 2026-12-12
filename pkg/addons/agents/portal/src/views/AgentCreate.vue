@@ -215,6 +215,7 @@ function editInstructions(event: Event): void {
 interface TemplateDraft {
   name: string; systemPrompt: string; customPrompt: boolean; channel: string
   parameters: Record<string, string>; wiring: Record<string, string>; researchSpecialist: boolean; digestTimeMissing: boolean
+  appBuilderGrant: boolean; appBuilderTouched: boolean
 }
 const templateDrafts = new Map<string, TemplateDraft>()
 function switchTemplate(value: string): void {
@@ -222,6 +223,7 @@ function switchTemplate(value: string): void {
   templateDrafts.set(template.value, {
     name: name.value, systemPrompt: systemPrompt.value, customPrompt: customPrompt.value, channel: channel.value,
     parameters: { ...parameters.value }, wiring: { ...slotWiring.value }, researchSpecialist: researchSpecialist.value, digestTimeMissing: digestTimeMissing.value,
+    appBuilderGrant: appBuilderGrant.value, appBuilderTouched: appBuilderTouched.value,
   })
   const suggestion = selectedTemplate.value?.spec.suggestedName || selectedTemplate.value?.metadata.name
   const currentName = name.value === suggestion ? '' : name.value
@@ -231,6 +233,7 @@ function switchTemplate(value: string): void {
     systemPrompt: selectedTemplate.value ? '' : systemPrompt.value,
     customPrompt: Boolean(value && !template.value && systemPrompt.value.trim()),
     channel: '', parameters: {}, wiring: {}, researchSpecialist: false, digestTimeMissing: false,
+    appBuilderGrant: value === 'workspace-assistant', appBuilderTouched: false,
   }
   clearErrors()
   name.value = draft.name
@@ -241,6 +244,8 @@ function switchTemplate(value: string): void {
   slotWiring.value = { ...draft.wiring }
   researchSpecialist.value = draft.researchSpecialist || Boolean(draft.parameters.domain?.trim())
   digestTimeMissing.value = draft.digestTimeMissing
+  appBuilderGrant.value = draft.appBuilderGrant
+  appBuilderTouched.value = draft.appBuilderTouched
   template.value = value
   selectOnlyModel()
 }
@@ -523,6 +528,9 @@ async function submitTemplate(chosen: AgentTemplate, normalizedName: string): Pr
     return `${schedule.spec.suspend ? 'Paused schedule' : 'Schedule'} ${schedule.metadata.name}${when ? ` (${when})` : ''}.${delivery}`
   })
   if (access.length) effects.push(`Background runs can use ${access.join(', ')}.`)
+  if (appBuilderGrant.value && effects.length > 0) {
+    effects.push('Grants railgrid:app-builder for development app creation.')
+  }
   const authority = captureAuthority()
 
   busy.value = true

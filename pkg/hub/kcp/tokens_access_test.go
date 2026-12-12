@@ -78,9 +78,11 @@ func TestAppBuilderRulesScopedToDevAppsOnly(t *testing.T) {
 		{APIGroups: []string{"apps.ai.railgrid.ai"}, Resources: []string{"projects/development-status"}, Verbs: all},
 		{APIGroups: []string{"apps.ai.railgrid.ai"}, Resources: []string{"projects/preview"}, Verbs: all},
 		{APIGroups: []string{"apps.ai.railgrid.ai"}, Resources: []string{"projects/authorize-development-preview"}, Verbs: all},
-		{APIGroups: []string{"apps.ai.railgrid.ai"}, Resources: []string{"projects/request-development-addon"}, Verbs: all},
 		{APIGroups: []string{"apps.ai.railgrid.ai"}, Resources: []string{"projects/thumbnail"}, Verbs: all},
+		// Duplicate entry when both agents and legacy apps are bound:
+		{APIGroups: []string{"apps.ai.railgrid.ai"}, Resources: []string{"studios"}, Verbs: all},
 		// Must stay excluded:
+		{APIGroups: []string{"apps.ai.railgrid.ai"}, Resources: []string{"projects/request-development-addon"}, Verbs: all},
 		{APIGroups: []string{"apps.ai.railgrid.ai"}, Resources: []string{"projects/promote"}, Verbs: all},
 		{APIGroups: []string{"apps.ai.railgrid.ai"}, Resources: []string{"projects/publishing"}, Verbs: all},
 		{APIGroups: []string{"apps.ai.railgrid.ai"}, Resources: []string{"projects/integrations"}, Verbs: all},
@@ -90,6 +92,7 @@ func TestAppBuilderRulesScopedToDevAppsOnly(t *testing.T) {
 
 	got := appBuilderRules(bound)
 	gotApps := map[string][]string{}
+	gotCounts := map[string]int{}
 	for _, rule := range got {
 		if len(rule.APIGroups) == 0 {
 			continue
@@ -103,14 +106,18 @@ func TestAppBuilderRulesScopedToDevAppsOnly(t *testing.T) {
 		}
 		if len(rule.Resources) == 1 {
 			gotApps[rule.Resources[0]] = rule.Verbs
+			gotCounts[rule.Resources[0]]++
 		}
 	}
 
 	if !slices.Equal(gotApps["studios"], []string{"get", "list", "watch", "create"}) {
 		t.Errorf("studios verbs = %v, want [get list watch create]", gotApps["studios"])
 	}
-	if !slices.Equal(gotApps["projects"], []string{"get", "list", "watch", "create"}) {
-		t.Errorf("projects verbs = %v, want [get list watch create]", gotApps["projects"])
+	if !slices.Equal(gotApps["projects"], []string{"get", "list", "watch"}) {
+		t.Errorf("projects verbs = %v, want [get list watch]", gotApps["projects"])
+	}
+	if !slices.Equal(gotApps["projects/preview"], []string{"get"}) {
+		t.Errorf("projects/preview verbs = %v, want [get]", gotApps["projects/preview"])
 	}
 	if !slices.Equal(gotApps["studios/create-project"], []string{"create"}) {
 		t.Errorf("studios/create-project verbs = %v, want [create]", gotApps["studios/create-project"])
@@ -118,10 +125,12 @@ func TestAppBuilderRulesScopedToDevAppsOnly(t *testing.T) {
 	if !slices.Equal(gotApps["projects/files-content"], []string{"get", "update", "delete"}) {
 		t.Errorf("projects/files-content verbs = %v, want [get update delete]", gotApps["projects/files-content"])
 	}
-	if !slices.Equal(gotApps["projects/request-development-addon"], []string{"create"}) {
-		t.Errorf("projects/request-development-addon verbs = %v, want [create]", gotApps["projects/request-development-addon"])
+	for res, count := range gotCounts {
+		if count != 1 {
+			t.Errorf("appBuilderRules emitted %d rules for %s, want 1", count, res)
+		}
 	}
-	for _, excluded := range []string{"projects/promote", "projects/publishing", "projects/integrations"} {
+	for _, excluded := range []string{"projects/request-development-addon", "projects/promote", "projects/publishing", "projects/integrations"} {
 		if _, ok := gotApps[excluded]; ok {
 			t.Errorf("appBuilderRules must exclude %s", excluded)
 		}

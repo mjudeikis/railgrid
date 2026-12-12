@@ -587,7 +587,7 @@ const revoking = ref('')
 let accessSerial = 0
 async function loadAccess(): Promise<void> {
   const target = agent.value
-  if (!target?.status?.serviceAccount?.name) { access.value = null; return }
+  if (!target?.status?.serviceAccount?.name && !target?.metadata.uid) { access.value = null; return }
   const serial = ++accessSerial
   const authority = captureAuthority()
   accessLoading.value = true
@@ -633,12 +633,16 @@ function roleGrantBadge(held: boolean | undefined, role: WorkspaceRoleName): { s
 }
 const appBuilderBadge = computed(() => roleGrantBadge(access.value?.appBuilder, APP_BUILDER_ROLE))
 const workspaceToolsBadge = computed(() => roleGrantBadge(access.value?.workspaceTools, WORKSPACE_TOOLS_ROLE))
-async function setWorkspaceRole(role: WorkspaceRoleName, enabled: boolean): Promise<void> {
+async function setWorkspaceRole(role: WorkspaceRoleName, enabled: boolean, input?: HTMLInputElement | null): Promise<void> {
   const target = agent.value
-  if (!target || roleUpdating.value) return
+  const currentAccess = access.value
   const isAppBuilder = role === APP_BUILDER_ROLE
-  const currentlyHeld = isAppBuilder ? Boolean(access.value?.appBuilder) : Boolean(access.value?.workspaceTools)
-  if (currentlyHeld === enabled) return
+  const currentlyHeld = isAppBuilder ? Boolean(currentAccess?.appBuilder) : Boolean(currentAccess?.workspaceTools)
+  const revert = () => { if (input) input.checked = currentlyHeld }
+  if (!target || !currentAccess || roleUpdating.value || currentlyHeld === enabled) {
+    revert()
+    return
+  }
 
   const authority = captureAuthority()
   const label = isAppBuilder ? 'app building' : 'workspace tools'
@@ -650,30 +654,40 @@ async function setWorkspaceRole(role: WorkspaceRoleName, enabled: boolean): Prom
         : `${target.metadata.name} will no longer hold ${role} write access across bound add-ons.`,
       confirmLabel: 'Revoke',
       danger: true,
-    }))) return
+    }))) {
+      revert()
+      return
+    }
   } else if (!isAppBuilder) {
     if (!(await confirmDialog({
       title: 'Grant full workspace tools?',
       message: `This binds ${role} to ${target.metadata.name}, allowing it to create, update, and delete objects across every add-on bound in this workspace.`,
       confirmLabel: 'Grant access',
-    }))) return
+    }))) {
+      revert()
+      return
+    }
   }
 
-  if (!authorityIsCurrent(authority) || agent.value?.metadata.uid !== target.metadata.uid || roleUpdating.value) return
+  if (!authorityIsCurrent(authority) || agent.value?.metadata.uid !== target.metadata.uid || roleUpdating.value) {
+    revert()
+    return
+  }
   roleUpdating.value = role
   roleFeedback[role] = { status: 'pending', error: '' }
   try {
     if (enabled) {
       await authority.api.grantWorkspaceRole(target, role)
     } else {
-      const bindingName = isAppBuilder ? access.value?.appBuilderBinding : access.value?.workspaceToolsBinding
-      await authority.api.revokeWorkspaceRole(target, role, bindingName)
+      const bindingNames = isAppBuilder ? currentAccess.appBuilderBindings : currentAccess.workspaceToolsBindings
+      await authority.api.revokeWorkspaceRole(target, role, bindingNames)
     }
     if (!authorityIsCurrent(authority)) return
     roleFeedback[role] = { status: 'saved', error: '' }
     toast('ok', enabled ? `Granted ${label} access to ${target.metadata.name}.` : `Removed ${label} access from ${target.metadata.name}.`)
     await loadAccess()
   } catch (e) {
+    revert()
     const msg = errorMessage(e)
     if (authorityIsCurrent(authority)) {
       roleFeedback[role] = { status: 'error', error: msg }
@@ -683,8 +697,8 @@ async function setWorkspaceRole(role: WorkspaceRoleName, enabled: boolean): Prom
     if (roleUpdating.value === role) roleUpdating.value = null
   }
 }
-const setAppBuilder = (enabled: boolean) => setWorkspaceRole(APP_BUILDER_ROLE, enabled)
-const setWorkspaceTools = (enabled: boolean) => setWorkspaceRole(WORKSPACE_TOOLS_ROLE, enabled)
+const setAppBuilder = (enabled: boolean, input?: HTMLInputElement | null) => setWorkspaceRole(APP_BUILDER_ROLE, enabled, input)
+const setWorkspaceTools = (enabled: boolean, input?: HTMLInputElement | null) => setWorkspaceRole(WORKSPACE_TOOLS_ROLE, enabled, input)
 function useLabel(resource: UseResource): string { return resource === 'models' ? 'Model' : 'Tool connection' }
 function managedByLabel(addon: string): string {
   const trimmed = addon.trim()
@@ -1088,7 +1102,7 @@ const conditionList = computed(() => orderedConditions(agent.value?.status?.cond
         </div>
         <div class="agents-access-setting">
           <label class="agents-check k-checkbox-hit">
-            <input class="k-checkbox" type="checkbox" :checked="Boolean(access?.appBuilder)" :disabled="Boolean(roleUpdating) || (!access && accessLoading)" :aria-describedby="domID('agent-app-builder-hint')" @change="setAppBuilder(($event.target as HTMLInputElement).checked)" />
+            <input class="k-checkbox" type="checkbox" :checked="Boolean(access?.appBuilder)" :disabled="Boolean(roleUpdating) || !access" :aria-describedby="domID('agent-app-builder-hint')" @change="setAppBuilder(($event.target as HTMLInputElement).checked, $event.target as HTMLInputElement)" />
             <span class="agents-check-copy">
               <span class="agents-access-setting__head">
                 <span class="agents-access-setting__title">App building</span>
@@ -1102,7 +1116,7 @@ const conditionList = computed(() => orderedConditions(agent.value?.status?.cond
         </div>
         <div class="agents-access-setting">
           <label class="agents-check k-checkbox-hit">
-            <input class="k-checkbox" type="checkbox" :checked="Boolean(access?.workspaceTools)" :disabled="Boolean(roleUpdating) || (!access && accessLoading)" :aria-describedby="domID('agent-workspace-tools-hint')" @change="setWorkspaceTools(($event.target as HTMLInputElement).checked)" />
+            <input class="k-checkbox" type="checkbox" :checked="Boolean(access?.workspaceTools)" :disabled="Boolean(roleUpdating) || !access" :aria-describedby="domID('agent-workspace-tools-hint')" @change="setWorkspaceTools(($event.target as HTMLInputElement).checked, $event.target as HTMLInputElement)" />
             <span class="agents-check-copy">
               <span class="agents-access-setting__head">
                 <span class="agents-access-setting__title">Workspace tools (full write)</span>

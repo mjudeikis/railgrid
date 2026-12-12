@@ -25,8 +25,8 @@ function jsonResponse(status, body) {
   }
 }
 
-test('agentServiceAccountName matches Go workloadidentity.Name("agent", ...)', async () => {
-  const { agentServiceAccountName } = await loadBootstrap(async () => jsonResponse(404, {}))
+test('agentServiceAccountName and agentAppBuilderBindingName match Go and preserve suffixes', async () => {
+  const { agentServiceAccountName, agentAppBuilderBindingName } = await loadBootstrap(async () => jsonResponse(404, {}))
   assert.equal(
     await agentServiceAccountName('workspace-assistant', '12345678-1234-1234-1234-1234567890ab'),
     'agent-workspace-assistant-f4a29bc681',
@@ -35,9 +35,25 @@ test('agentServiceAccountName matches Go workloadidentity.Name("agent", ...)', a
     await agentServiceAccountName(`${'a'.repeat(250)}-.`, 'uid-long'),
     `agent-${'a'.repeat(236)}-ff7b13fb89`,
   )
+
+  const longBinding = agentAppBuilderBindingName(`${'a'.repeat(250)}-.`)
+  assert.equal(longBinding.length, 253)
+  assert.ok(longBinding.endsWith('-app-builder'))
+
+  // Pure-JS SHA-256 fallback matches WebCrypto output when crypto.subtle is unavailable.
+  const originalCrypto = globalThis.crypto
+  Object.defineProperty(globalThis, 'crypto', { value: {}, configurable: true })
+  try {
+    assert.equal(
+      await agentServiceAccountName('workspace-assistant', '12345678-1234-1234-1234-1234567890ab'),
+      'agent-workspace-assistant-f4a29bc681',
+    )
+  } finally {
+    Object.defineProperty(globalThis, 'crypto', { value: originalCrypto, configurable: true })
+  }
 })
 
-test('grantAppBuilderRole creates binding, handles 409 update, and returns false on 403', async () => {
+test('grantAppBuilderRole creates binding, handles 409 safely, and returns false on 403', async () => {
   const calls = []
   const mod = await loadBootstrap(async (url, init) => {
     calls.push({ url, method: init?.method ?? 'GET', body: init?.body ? JSON.parse(init.body) : null })
@@ -85,6 +101,65 @@ test('grantAppBuilderRole creates binding, handles 409 update, and returns false
   )
   assert.equal(conflictCalls.map(c => c.method).join(','), 'POST,GET,PUT')
   assert.equal(conflictCalls[2].body.subjects.length, 2)
+
+  // Stale predecessor Agent ownerReference & dead SA are replaced on 409 rather than kept.
+  const staleCalls = []
+  const staleMod = await loadBootstrap(async (url, init) => {
+    staleCalls.push({ url, method: init?.method ?? 'GET', body: init?.body ? JSON.parse(init.body) : null })
+    if (init?.method === 'POST') return jsonResponse(409, {})
+    if (!init?.method || init.method === 'GET') {
+      return jsonResponse(200, {
+        apiVersion: 'rbac.authorization.k8s.io/v1',
+        kind: 'ClusterRoleBinding',
+        metadata: {
+          name: 'agent-workspace-assistant-app-builder',
+          resourceVersion: '8',
+          ownerReferences: [{ apiVersion: 'agents.ai.railgrid.ai/v1alpha1', kind: 'Agent', name: 'workspace-assistant', uid: 'old-predecessor-uid' }],
+        },
+        roleRef: { apiGroup: 'rbac.authorization.k8s.io', kind: 'ClusterRole', name: 'railgrid:app-builder' },
+        subjects: [{ kind: 'ServiceAccount', namespace: 'default', name: 'old-predecessor-sa' }],
+      })
+    }
+    return jsonResponse(200, {})
+  })
+  assert.equal(
+    await staleMod.grantAppBuilderRole('c-1', {
+      name: 'workspace-assistant',
+      uid: '12345678-1234-1234-1234-1234567890ab',
+    }),
+    true,
+  )
+  assert.deepEqual(staleCalls[2].body.metadata.ownerReferences, [
+    { apiVersion: 'agents.ai.railgrid.ai/v1alpha1', kind: 'Agent', name: 'workspace-assistant', uid: '12345678-1234-1234-1234-1234567890ab' },
+  ])
+  assert.deepEqual(staleCalls[2].body.subjects, [
+    { kind: 'ServiceAccount', namespace: 'default', name: 'agent-workspace-assistant-f4a29bc681' },
+  ])
+
+  // Existing binding with a mismatched roleRef must not be modified.
+  const mismatchCalls = []
+  const mismatchMod = await loadBootstrap(async (url, init) => {
+    mismatchCalls.push({ url, method: init?.method ?? 'GET' })
+    if (init?.method === 'POST') return jsonResponse(409, {})
+    if (!init?.method || init.method === 'GET') {
+      return jsonResponse(200, {
+        apiVersion: 'rbac.authorization.k8s.io/v1',
+        kind: 'ClusterRoleBinding',
+        metadata: { name: 'agent-workspace-assistant-app-builder', resourceVersion: '9' },
+        roleRef: { apiGroup: 'rbac.authorization.k8s.io', kind: 'ClusterRole', name: 'cluster-admin' },
+        subjects: [],
+      })
+    }
+    return jsonResponse(200, {})
+  })
+  assert.equal(
+    await mismatchMod.grantAppBuilderRole('c-1', {
+      name: 'workspace-assistant',
+      uid: '12345678-1234-1234-1234-1234567890ab',
+    }),
+    false,
+  )
+  assert.equal(mismatchCalls.map(c => c.method).join(','), 'POST,GET')
 
   const forbiddenMod = await loadBootstrap(async () => jsonResponse(403, {}))
   assert.equal(

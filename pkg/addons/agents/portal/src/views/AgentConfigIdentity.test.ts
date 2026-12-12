@@ -68,9 +68,9 @@ function mountIdentityLogic(options?: {
     edgeManagedBy: 'agents',
     workspaceAccess: true,
     appBuilder: false,
-    appBuilderBinding: '',
+    appBuilderBindings: [],
     workspaceTools: false,
-    workspaceToolsBinding: '',
+    workspaceToolsBindings: [],
   }))
   const save = options?.save ?? vi.fn(async (_section, _patch, _label, onSuccess) => {
     onSuccess?.()
@@ -174,6 +174,7 @@ describe('AgentConfig Identity section', () => {
     expect(identitySection).toContain(':aria-describedby="domID(\'agent-workspace-access-hint\')"')
     expect(identitySection).toContain('saves automatically')
     expect(identitySection).toContain('No named models, tool connections, or machines configured yet.')
+    expect(identitySection).toContain(':disabled="Boolean(roleUpdating) || !access"')
     expect(identitySection).not.toContain('<code>bound</code>')
     expect(identitySection).not.toContain('k-btn--sm')
     expect(identitySection).not.toContain('<div class="agents-access" aria-live="polite">')
@@ -320,33 +321,56 @@ describe('AgentConfig Identity section', () => {
     }))
     expect(logic.grantWorkspaceRoleApi).toHaveBeenCalledWith(logic.agent.value, WORKSPACE_TOOLS_ROLE)
 
-    // Revoking app-builder confirms first and passes detected binding name.
+    // Revoking app-builder confirms first and passes all detected binding names.
     logic.access.value = {
       uses: [],
       edge: false,
       workspaceAccess: true,
       appBuilder: true,
-      appBuilderBinding: 'agent-assistant-app-builder',
+      appBuilderBindings: ['agent-assistant-app-builder', 'team-app-builders'],
       workspaceTools: true,
-      workspaceToolsBinding: 'custom-tools-binding',
+      workspaceToolsBindings: ['custom-tools-binding'],
     }
     expect(logic.appBuilderBadge.value).toEqual({ status: 'Bound', tone: 'success' })
     expect(logic.workspaceToolsBadge.value).toEqual({ status: 'Bound', tone: 'success' })
 
     await logic.setAppBuilder(false)
-    expect(logic.revokeWorkspaceRoleApi).toHaveBeenCalledWith(logic.agent.value, APP_BUILDER_ROLE, 'agent-assistant-app-builder')
+    expect(logic.revokeWorkspaceRoleApi).toHaveBeenCalledWith(
+      logic.agent.value,
+      APP_BUILDER_ROLE,
+      ['agent-assistant-app-builder', 'team-app-builders'],
+    )
 
     logic.access.value = {
       uses: [],
       edge: false,
       workspaceAccess: true,
       appBuilder: false,
-      appBuilderBinding: '',
+      appBuilderBindings: [],
       workspaceTools: true,
-      workspaceToolsBinding: 'custom-tools-binding',
+      workspaceToolsBindings: ['custom-tools-binding'],
     }
     await logic.setWorkspaceTools(false)
-    expect(logic.revokeWorkspaceRoleApi).toHaveBeenCalledWith(logic.agent.value, WORKSPACE_TOOLS_ROLE, 'custom-tools-binding')
+    expect(logic.revokeWorkspaceRoleApi).toHaveBeenCalledWith(logic.agent.value, WORKSPACE_TOOLS_ROLE, ['custom-tools-binding'])
+  })
+
+  it('reverts checkbox checked state when confirmation is canceled or update fails', async () => {
+    const cancelled = mountIdentityLogic({ confirmResult: false })
+    await nextTick()
+    const toolsInput = { checked: true } as unknown as HTMLInputElement
+    await cancelled.setWorkspaceTools(true, toolsInput)
+    expect(toolsInput.checked).toBe(false)
+    expect(cancelled.grantWorkspaceRoleApi).not.toHaveBeenCalled()
+
+    const failing = mountIdentityLogic({
+      confirmResult: true,
+      grantWorkspaceRole: vi.fn(async () => { throw new Error('forbidden') }),
+    })
+    await nextTick()
+    const appInput = { checked: true } as unknown as HTMLInputElement
+    await failing.setAppBuilder(true, appInput)
+    expect(appInput.checked).toBe(false)
+    expect(failing.roleFeedback[APP_BUILDER_ROLE].status).toBe('error')
   })
 })
 

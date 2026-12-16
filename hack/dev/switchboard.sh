@@ -142,8 +142,8 @@ spec:
     models:
     - name: default
   limits:
-    defaultTokens: 2000000
-    maxTokens: 2000000
+    defaultTokens: 10000000
+    maxTokens: 10000000
     requestsPerMinute: 30
     maxConcurrent: 4
     maxOutputTokens: 65536

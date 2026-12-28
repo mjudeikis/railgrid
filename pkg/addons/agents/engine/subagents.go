@@ -48,10 +48,16 @@ var ErrWakeRateLimited = errors.New("too many wake turns on the session in the l
 // a wake loop does not.
 const MaxAddonEventTurnsPerHour = 20
 
-// maxWakeCountItems is how far back WakeSession reads a session's transcript
-// to count its recent wake turns: one input item per turn, so this many
-// turns, of which at most MaxAddonEventTurnsPerHour may be wakes.
-const maxWakeCountItems = 200
+// maxWakeCountItems is the page WakeSession reads a session's transcript in,
+// newest first, while counting its recent wake turns. A turn writes many
+// items (reasoning, tool calls, tool outputs, a message), so the count pages
+// back until it meets an item older than an hour, up to maxWakeCountPages
+// pages. A session that wrote more than that within the hour is refused
+// too: nothing legitimate is that busy.
+const (
+	maxWakeCountItems = 200
+	maxWakeCountPages = 25
+)
 
 // AgentFilter says whether a caller may see one Agent of the workspace, by
 // name: what the virtual workspace asked kcp of the Agent a verb was called
@@ -344,33 +350,45 @@ func (a *Adapter) WakeSession(ctx context.Context, req WakeSessionRequest) (Wake
 // checkWakeRate refuses a wake once the session has had
 // MaxAddonEventTurnsPerHour wake turns in the last hour. A wake turn is
 // known by its input item: StartTurn records TurnRequest.Data on it, and a
-// wake's Data is the addonEvent (WakeSession).
+// wake's Data is the addonEvent (WakeSession). The transcript is read newest
+// first, a page at a time, until an item older than an hour shows the rest
+// is older too.
 func (a *Adapter) checkWakeRate(ctx context.Context, scope assistant.Scope, sessionID string) error {
 	if a.engine == nil {
 		return nil
 	}
-	items, err := a.engine.Items(ctx, scope, assistant.Viewer{System: true}, sessionID, assistantstore.ListOptions{
-		Before: math.MaxInt64,
-		Limit:  maxWakeCountItems,
-	})
-	if err != nil {
-		return fmt.Errorf("counting the session's wake turns: %w", err)
-	}
 	since := time.Now().Add(-time.Hour)
 	recent := 0
-	for _, it := range slices.Backward(items) {
-		if it.CreatedAt.Before(since) {
-			break
+	before := int64(math.MaxInt64)
+	for range maxWakeCountPages {
+		items, err := a.engine.Items(ctx, scope, assistant.Viewer{System: true}, sessionID, assistantstore.ListOptions{
+			Before: before,
+			Limit:  maxWakeCountItems,
+		})
+		if err != nil {
+			return fmt.Errorf("counting the session's wake turns: %w", err)
 		}
-		if it.Type != assistant.ItemUserMessage || !isWakeInput(it.Data) {
-			continue
+		if len(items) == 0 {
+			return nil
 		}
-		recent++
-		if recent >= MaxAddonEventTurnsPerHour {
-			return fmt.Errorf("%w: %d in the last hour", ErrWakeRateLimited, recent)
+		for _, it := range slices.Backward(items) {
+			if it.CreatedAt.Before(since) {
+				return nil
+			}
+			if it.Type != assistant.ItemUserMessage || !isWakeInput(it.Data) {
+				continue
+			}
+			recent++
+			if recent >= MaxAddonEventTurnsPerHour {
+				return fmt.Errorf("%w: %d in the last hour", ErrWakeRateLimited, recent)
+			}
 		}
+		if len(items) < maxWakeCountItems {
+			return nil
+		}
+		before = items[0].Seq
 	}
-	return nil
+	return fmt.Errorf("%w: more than %d items written in the last hour", ErrWakeRateLimited, maxWakeCountItems*maxWakeCountPages)
 }
 
 // isWakeInput reports whether a turn's input Data is a wake's (WakeSession).

@@ -312,6 +312,38 @@ func TestWakeSessionRateLimited(t *testing.T) {
 	if err := wake(seed("s-chatty", 0, MaxAddonEventTurnsPerHour*2)); err != nil {
 		t.Fatalf("wake after a person's turns: %v", err)
 	}
+
+	// A wake loop whose turns each write many items: the wakes are spread
+	// over far more than one page of transcript, and are still counted.
+	busy := func(id string, wakes, toolItemsPerWake int) string {
+		t.Helper()
+		sessionID := seed(id, 0, 0)
+		for i := range wakes {
+			if _, err := st.AppendItem(ctx, assistant.Item{
+				Cluster: "c1", SessionID: sessionID, ID: fmt.Sprintf("%s-wake-%d", id, i), Type: assistant.ItemUserMessage,
+				Role: "user", Status: assistant.ItemCompleted, Content: "woken", Data: wakeData,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			for j := range toolItemsPerWake {
+				if _, err := st.AppendItem(ctx, assistant.Item{
+					Cluster: "c1", SessionID: sessionID, ID: fmt.Sprintf("%s-tool-%d-%d", id, i, j), Type: assistant.ItemToolCall,
+					Role: "assistant", Status: assistant.ItemCompleted, Content: "called the add-on",
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		return sessionID
+	}
+	if err := wake(busy("s-busy-loop", MaxAddonEventTurnsPerHour+10, 2*maxWakeCountItems/MaxAddonEventTurnsPerHour)); !errors.Is(err, ErrWakeRateLimited) {
+		t.Fatalf("wake loop with tool-heavy turns: %v, want ErrWakeRateLimited", err)
+	}
+	// The same shape one wake short of the limit is admitted: paging counts
+	// exactly, it does not over-count.
+	if err := wake(busy("s-busy-under", MaxAddonEventTurnsPerHour-1, 2*maxWakeCountItems/MaxAddonEventTurnsPerHour)); err != nil {
+		t.Fatalf("tool-heavy turns under the limit: %v", err)
+	}
 }
 
 // children and update-subagent-group reach every Agent's sessions linked to
